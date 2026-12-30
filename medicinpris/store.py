@@ -12,16 +12,25 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS packs (
     vnr TEXT PRIMARY KEY, atc TEXT, name TEXT, strength TEXT, form TEXT,
     firm TEXT, pack TEXT, units REAL);
-CREATE INDEX IF NOT EXISTS packs_group ON packs (atc, strength, form);
+CREATE INDEX IF NOT EXISTS packs_product ON packs (name, strength, form);
+CREATE INDEX IF NOT EXISTS packs_atc ON packs (atc);
 CREATE TABLE IF NOT EXISTS prices (
     vnr TEXT, start TEXT, price REAL, PRIMARY KEY (vnr, start)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS periods (start TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS substitutes (
+    vnr TEXT PRIMARY KEY, period TEXT NOT NULL, grp TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS substitutes_grp ON substitutes (grp);
 CREATE TABLE IF NOT EXISTS imported (url TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS medicines (
     id INTEGER PRIMARY KEY, vnr TEXT NOT NULL, per_day REAL NOT NULL,
     units_left REAL NOT NULL, counted_on TEXT NOT NULL, email TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS sent (key TEXT PRIMARY KEY);
 """
+
+# The dispensing fee with VAT. It is part of what people pay, and of the prices on
+# medicinpriser.dk, but it is not in the spreadsheet.
+FEE_KR = 10
+VERSION = 1     # 1: prices include the fee
 
 COLUMNS = ["ATC", "Lægemiddel", "Varenummer", "Pakning", "Styrke", "Form", "Firma", "Indikator"]
 SHEETS = ["Medicinpriser data", "DATA"]    # current name, and the one used in 2022
@@ -33,6 +42,12 @@ def connect(path):
     db = sqlite3.connect(path, timeout=30)
     db.row_factory = sqlite3.Row
     db.executescript(SCHEMA)
+    if db.execute("PRAGMA user_version").fetchone()[0] < VERSION:
+        # Prices are quick to fetch again. The person's own medicines are kept.
+        with db:
+            for table in ("prices", "periods", "imported"):
+                db.execute(f"DELETE FROM {table}")
+            db.execute(f"PRAGMA user_version = {VERSION}")
     return db
 
 
@@ -87,7 +102,7 @@ def import_excel(db, path):
         text = {c: str(row[at[c]] or "").strip() for c in COLUMNS}
         packs.append((vnr, text["ATC"], text["Lægemiddel"], text["Styrke"], text["Form"],
                       text["Firma"], text["Pakning"], parse_units(text["Pakning"])))
-        prices += [(vnr, start, float(row[i])) for i, start in periods
+        prices += [(vnr, start, round(row[i] + FEE_KR, 2)) for i, start in periods
                    if isinstance(row[i], (int, float)) and row[i] > 0]
     book.close()
     if not prices:

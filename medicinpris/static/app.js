@@ -18,6 +18,8 @@ const number = (n) => n.toLocaleString("da-DK", { maximumFractionDigits: 2 });
 const day = (iso, year) => new Date(iso + "T12:00").toLocaleDateString("da-DK",
   { day: "numeric", month: "long", ...(year && { year: "numeric" }) });
 const title = (p) => `${p.name} ${p.strength}`.trim();
+// The form is only named when it differs from what the person normally gets.
+const packText = (p, own) => `${p.pack}${p.form === own.form ? "" : ` ${p.form}`}, varenr.\u00a0${p.vnr}`;
 const unit = (p) => /tablet/i.test(p.form) ? "tabletter" : /kaps/i.test(p.form) ? "kapsler" : "doser";
 const parse = (text) => text.trim() === "" ? NaN : Number(text.trim().replace(",", "."));
 // A weekly dose such as 1/7 a day is shown as "1 om ugen".
@@ -71,7 +73,7 @@ function card(m, open) {
     node.append(el("div", { className: "best" },
       el("div", {}, el("div", { className: "muted", textContent: "Billigste pakning nu" }),
         el("strong", { textContent: best.name }),
-        el("div", { textContent: `${best.pack}, varenr.\u00a0${best.vnr}` })),
+        el("div", { textContent: packText(best, m.own) })),
       el("div", { className: "num" }, el("div", { className: "price", textContent: kr(best.price) }))));
     const extra = m.own.price && best.vnr !== m.own.vnr ? m.own.price / m.own.units * best.units - best.price : 0;
     if (extra >= 1) node.append(el("p", { textContent: `Din sædvanlige pakning er ${kr(extra)} dyrere for samme mængde.` }));
@@ -88,15 +90,15 @@ function card(m, open) {
     const more = el("details", { open }, el("summary", { textContent: "Prisudvikling og alle pakninger" }));
     more.dataset.id = m.id;
     if (a.history.length > 1) more.append(chart(a, best));
-    more.append(options(a.options));
+    more.append(options(a.options, m.own));
     node.append(more);
   }
   return node;
 }
 
-function options(list) {
+function options(list, own) {
   const rows = list.map((p) => el("tr", {},
-    el("td", {}, p.name, el("br"), el("span", { className: "muted", textContent: `${p.pack}, varenr.\u00a0${p.vnr}` })),
+    el("td", {}, p.name, el("br"), el("span", { className: "muted", textContent: packText(p, own) })),
     el("td", { className: "num", textContent: kr(p.price) }),
     el("td", { className: "num", textContent: kr(p.price / p.units) })));
   return el("div", { className: "scroll" }, el("table", {},
@@ -290,7 +292,8 @@ $("#update").onclick = async () => {
   try {
     const { new: isNew } = await backend.update();
     await load();
-    if (!isNew) notice("Der er ikke kommet nye priser endnu.");
+    notice(isNew ? "Priserne er hentet. Forslag om andre mærker følger i løbet af de næste minutter."
+      : "Der er ikke kommet nye priser endnu.");
   } catch (error) {
     notice(error.message);
   } finally {

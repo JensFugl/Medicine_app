@@ -21,7 +21,7 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
@@ -32,7 +32,18 @@ jobs:
           python-version: "3.13"
       - run: pip install -r requirements.txt httpx
       - run: python -m unittest discover -s tests
+      # Keeps the prices and official substitutes between runs, so the agency's API is only
+      # asked when a new price period starts.
+      - uses: actions/cache/restore@v5
+        with:
+          path: medicinpris.db
+          key: prices-${{ hashFiles('medicinpris/store.py') }}-${{ github.run_id }}
+          restore-keys: prices-${{ hashFiles('medicinpris/store.py') }}-
       - run: python -m medicinpris update
+      - uses: actions/cache/save@v5
+        with:
+          path: medicinpris.db
+          key: prices-${{ hashFiles('medicinpris/store.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
       - run: python -m medicinpris build site
       - uses: actions/upload-pages-artifact@v4
         with:

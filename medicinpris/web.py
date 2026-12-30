@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import download, store
+from . import download, store, substitutes
 from .advice import PERIOD_DAYS, RUNNING_LOW_DAYS, StaleData, advise, current_period
 from .advice import days_left, remaining
 from .site import reminder
@@ -66,7 +66,16 @@ def create_app(db_path, today=date.today):
     app = FastAPI(title="Medicinpris")
     # The page has no login, so only this computer's own browser page may use it.
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
-    updating = threading.Lock()
+    updating, substituting = threading.Lock(), threading.Lock()
+
+    def update_substitutes():
+        # Takes minutes, so it runs beside the page. What is missing is fetched next time.
+        if substituting.acquire(blocking=False):
+            try:
+                with connect() as db:
+                    substitutes.update(db)
+            finally:
+                substituting.release()
 
     @app.middleware("http")
     async def same_origin(request: Request, call_next):
@@ -109,7 +118,9 @@ def create_app(db_path, today=date.today):
             raise HTTPException(409, "Priserne er allerede ved at blive hentet.")
         try:
             with connect() as db:
-                return {"new": download.update(db) is not None}
+                new = download.update(db) is not None
+            threading.Thread(target=update_substitutes, daemon=True).start()
+            return {"new": new}
         except (OSError, ValueError) as err:
             raise HTTPException(502, f"Priserne kunne ikke hentes: {err}") from err
         finally:

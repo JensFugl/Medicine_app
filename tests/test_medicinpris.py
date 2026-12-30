@@ -14,7 +14,7 @@ import openpyxl
 from fastapi.testclient import TestClient
 
 from medicinpris import __main__ as cli
-from medicinpris import download, site, store
+from medicinpris import download, site, store, substitutes
 from medicinpris.advice import StaleData, advise
 from medicinpris.message import write
 from medicinpris.web import _medicine, create_app
@@ -25,7 +25,7 @@ NEXT = NOW + timedelta(days=14)
 
 
 def make_db(prices, path=":memory:"):
-    """prices: {vnr: (units, {start: price})}"""
+    """prices: {vnr: (units, {start: price})}. All packs officially replace each other."""
     db = store.connect(path)
     unittest.addModuleCleanup(db.close)
     for vnr, (units, series) in prices.items():
@@ -34,6 +34,7 @@ def make_db(prices, path=":memory:"):
         for start, price in series.items():
             db.execute("INSERT INTO prices VALUES (?,?,?)", (vnr, start.isoformat(), price))
             db.execute("INSERT OR IGNORE INTO periods VALUES (?)", (start.isoformat(),))
+        db.execute("INSERT INTO substitutes VALUES (?,?,'g')", (vnr, NOW.isoformat()))
     db.commit()
     return db
 
@@ -80,15 +81,19 @@ class Decisions(unittest.TestCase):
                       "000003": (500, {NOW: 100})})
         self.assertEqual(ask(db, 10).pack["vnr"], "000002")
 
-    def test_only_tablets_and_capsules_cross_brands(self):
-        for form, atc, want in (("tabletter", "X01", "000002"),
-                                ("tabletter", "L04AD01", "000001"),
-                                ("tabletter", "A10BJ06", "000001"),
-                                ("inhalationspulver, hård kapsel", "X01", "000001"),
-                                ("injektionsvæske, opløsning i fyldt pen", "A10BJ06", "000001")):
-            db = make_db({"000001": (100, {NOW: 100}), "000002": (100, {NOW: 50})})
-            db.execute("UPDATE packs SET form = ?, atc = ?", (form, atc))
-            self.assertEqual(ask(db, 10).pack["vnr"], want, form)
+    def test_only_official_substitutes_cross_brands(self):
+        db = make_db({"000001": (30, {NOW: 100}), "000002": (100, {NOW: 200}),
+                      "000003": (100, {NOW: 90}), "000004": (100, {NOW: 10})})
+        db.execute("DELETE FROM substitutes")
+        self.assertEqual(ask(db, 10).pack["vnr"], "000001")     # nothing known: own brand only
+        # 2 is a bigger pack of the person's own product, and 3 officially replaces it.
+        db.execute("UPDATE packs SET name = 'Own' WHERE vnr IN ('000001', '000002')")
+        self.assertEqual(ask(db, 10).pack["vnr"], "000002")
+        for vnr, grp in (("000001", "a"), ("000002", "b"), ("000003", "b"), ("000004", "c")):
+            db.execute("INSERT INTO substitutes VALUES (?,?,?)", (vnr, NOW.isoformat(), grp))
+        self.assertEqual(ask(db, 10).pack["vnr"], "000003")
+        db.execute("UPDATE substitutes SET period = '2020-01-06'")      # an old list is not used
+        self.assertEqual(ask(db, 10).pack["vnr"], "000002")
 
     def test_high_price_is_flagged(self):
         old = {NOW - timedelta(days=14 * i): 100 for i in range(1, 11)}
@@ -124,6 +129,39 @@ class Download(unittest.TestCase):
                 download.find_link(bad)
 
 
+class Substitutes(unittest.TestCase):
+    def test_asks_once_per_group_and_retries_only_what_failed(self):
+        db = make_db({f"{n:06}": (100, {NOW: 100}) for n in range(1, 101)})
+        db.execute("DELETE FROM substitutes")
+        asked = []
+
+        def lookup(vnr):
+            asked.append(vnr)
+            tens = int(vnr) // 10
+            return None if tens == 3 else {f"{tens * 10 + n:06}" for n in range(10)}
+
+        with mock.patch.object(substitutes, "lookup", lookup):
+            self.assertEqual(substitutes.update(db), 10)
+            self.assertLess(len(asked), 100)
+            asked.clear()
+            self.assertEqual(substitutes.update(db), 10)
+            self.assertEqual(len(asked), 10)
+        groups = db.execute("SELECT COUNT(DISTINCT grp) FROM substitutes").fetchone()[0]
+        self.assertEqual(groups, 10)
+
+    def test_old_databases_reload_prices_but_keep_medicines(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "m.db")
+            db = make_db({"000001": (100, {NOW: 100})}, path)
+            db.execute("INSERT INTO medicines VALUES (1, '000001', 1, 10, '2026-01-01', '')")
+            db.execute("PRAGMA user_version = 0")
+            db.commit()
+            with contextlib.closing(store.connect(path)) as again:
+                count = lambda table: again.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+                self.assertEqual((count("prices"), count("medicines")), (0, 1))
+            db.close()
+
+
 class Files(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -145,7 +183,7 @@ class Files(unittest.TestCase):
             book.save(path)
             store.import_excel(db, path)
             got = [tuple(r) for r in db.execute("SELECT * FROM prices WHERE vnr='000001'")]
-            self.assertEqual(got, [("000001", "2026-01-05", 100.0)] if price else [])
+            self.assertEqual(got, [("000001", "2026-01-05", 110.0)] if price else [])
 
     def run_check(self, *extra):
         with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(out):
@@ -266,6 +304,9 @@ class HomeScreenApp(unittest.TestCase):
         for n in range(1, 60):
             db.execute("UPDATE packs SET strength = ?, form = ? WHERE vnr = ?",
                        (f"{n % 9} mg", "inhalator" if n % 9 == 0 else "tabletter", f"{n:06}"))
+            db.execute("UPDATE packs SET name = ? WHERE vnr = ?", (f"Med{n % 5}", f"{n:06}"))
+            db.execute("UPDATE substitutes SET grp = ? WHERE vnr = ?", (n % 14, f"{n:06}"))
+        db.execute("DELETE FROM substitutes WHERE grp = '3'")
         known = [p[0] for p in site.price_data(db, NOW)["packs"]]
         cases = [({"id": n, "vnr": rng.choice(known), "per_day": rng.choice([.5, 1, 3, 1 / 7]),
                    "units_left": rng.randint(0, 300), "email": "",

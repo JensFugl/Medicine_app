@@ -5,16 +5,33 @@ const DAY = 864e5;
 const dayNumber = (iso) => Date.parse(iso + "T00:00Z") / DAY;
 const isoDay = (number) => new Date(number * DAY).toISOString().slice(0, 10);
 
+const product = (p) => [p.name, p.strength, p.form].join("|");
+function index(packs, key) {
+  const map = new Map();
+  for (const p of packs) {
+    if (map.has(key(p))) map.get(key(p)).push(p);
+    else map.set(key(p), [p]);
+  }
+  return map;
+}
 function readData(raw) {
+  // group: packs that officially can replace each other, or -1 when that is not known.
+  // Data saved by the first version has "groups", which were not the official ones.
   const packs = raw.packs.map(([vnr, name, strength, form, pack, units, group, prices]) =>
-    ({ vnr, name, strength, form, pack, units, group: raw.groups[group], prices }));
-  const groups = new Map();
-  for (const p of packs) groups.set(p.group, [...(groups.get(p.group) || []), p]);
-  return { rules: raw.rules, starts: raw.starts, packs, groups };
+    ({ vnr, name, strength, form, pack, units, group: raw.groups ? -1 : group, prices }));
+  return { rules: raw.rules, starts: raw.starts, packs,
+    products: index(packs, product), groups: index(packs, (p) => p.group) };
+}
+// Every size of the person's own product, and the official substitutes for those sizes.
+function alternatives(data, own) {
+  const known = data.packs.find((p) => p.vnr === own.vnr) || own;
+  const sizes = data.products.get(product(known)) || [];
+  const official = new Set(sizes.map((p) => p.group).filter((g) => g >= 0));
+  return [...new Set([...sizes, ...[...official].flatMap((g) => data.groups.get(g))])];
 }
 
 const publicPack = (p, price) => ({ vnr: p.vnr, name: p.name, strength: p.strength, form: p.form,
-  pack: p.pack, units: p.units, group: p.group, price: price || null });
+  pack: p.pack, units: p.units, price: price || null });
 
 function currentPeriod(data, today) {
   const now = data.starts.findLastIndex((s) => s <= today);
@@ -36,7 +53,7 @@ function describe(data, m, today) {
     buy_from: isoDay(dayNumber(today) + Math.max(0, days - rules.runningLowDays)) };
   const now = currentPeriod(data, today);
   if (now < 0) return out;
-  const group = data.groups.get(own.group) || [];
+  const group = alternatives(data, own);
   own.price = group.find((p) => p.vnr === own.vnr)?.prices[now] || null;
   const onSale = group.filter((p) => p.prices[now]);
   const limit = Math.max((rules.maxStockDays - days) * m.per_day, own.units,

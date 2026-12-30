@@ -10,7 +10,6 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from . import advice
-from .advice import group_key
 
 STATIC = Path(__file__).parent / "static"
 REMINDER_DAYS = 400     # app.js offers dates up to a year ahead, and the site is rebuilt weekly
@@ -41,16 +40,19 @@ def price_data(db, today):
     for r in db.execute("SELECT * FROM prices WHERE start BETWEEN ? AND ?",
                         (starts[0], starts[-1])):
         prices.setdefault(r["vnr"], [0] * len(starts))[column[r["start"]]] = r["price"]
+    official = dict(db.execute("SELECT vnr, grp FROM substitutes WHERE period = ?",
+                               (starts[-1],)).fetchall())
     groups, packs = {}, []
     for p in db.execute("SELECT * FROM packs WHERE units IS NOT NULL ORDER BY vnr"):
         if p["vnr"] in prices:
-            group = groups.setdefault("|".join(group_key(p)), len(groups))
+            grp = official.get(p["vnr"])
+            group = -1 if grp is None else groups.setdefault(grp, len(groups))
             packs.append([p["vnr"], p["name"], p["strength"], p["form"], p["pack"],
                           int(p["units"]), group, prices[p["vnr"]]])
     return {
         "rules": {"periodDays": advice.PERIOD_DAYS, "runningLowDays": advice.RUNNING_LOW_DAYS,
                   "maxStockDays": advice.MAX_STOCK_DAYS, "highPrice": advice.HIGH_PRICE},
-        "starts": starts, "groups": list(groups), "packs": packs}
+        "starts": starts, "packs": packs}
 
 
 def build(db, folder, today=None):

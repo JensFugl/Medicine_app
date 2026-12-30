@@ -60,11 +60,12 @@ not out yet, `check` stops with an error saying the prices have expired; try aga
 `import FILE` loads a spreadsheet you downloaded yourself.
 
 ### Limits
-- Prices are before reimbursement (tilskud).
-- Tablets and capsules count as equivalent when ATC code, strength and form match. This is close
-  to, but not the same as, the official substitution groups, so the pharmacy must confirm. Other
-  forms, such as injections and inhalers, and a few drug groups listed in `advice.py`, are only
-  compared within the same brand.
+- Prices are before reimbursement (tilskud). They include the 10 kr. dispensing fee, like the
+  prices on medicinpriser.dk.
+- Another brand is only suggested when the Medicines Agency's API (https://api.medicinpriser.dk)
+  lists it as a substitute for the person's product in the current price period. If the API gave
+  no answer, only the person's own brand is suggested. The app may suggest another pack size than
+  usual, so the pharmacy must still confirm.
 - Only packs counted in pieces or doses are supported, not ml or g.
 - The page from `serve` has no login and only answers on its own computer. Do not put that version
   online; publish the home screen app instead.
