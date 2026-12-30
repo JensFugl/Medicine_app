@@ -114,14 +114,21 @@ function chart(a, best) {
   const max = Math.ceil(top / step) * step;
   const x = (t) => L + (t - t0) / (t1 - t0) * (W - L - R), y = (p) => T + (1 - p / max) * (H - T - B);
   const plot = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img",
-    "aria-label": `Billigste pris det seneste år, fra ${kr(Math.min(...data.map((d) => d.price)))} til ${kr(Math.max(...data.map((d) => d.price)))}` });
+    "aria-label": `Billigste pris siden ${day(data[0].start, true)}, fra ${kr(Math.min(...data.map((d) => d.price)))} til ${kr(Math.max(...data.map((d) => d.price)))}` });
   for (let p = 0; p <= max + 1e-9; p += step) {
     plot.append(svg("line", { class: "grid", x1: L, x2: W - R, y1: y(p), y2: y(p) }),
       svg("text", { x: L - 8, y: y(p) + 4, "text-anchor": "end" }, number(p)));
   }
-  const label = (iso) => new Date(iso + "T12:00").toLocaleDateString("da-DK", { month: "short", year: "numeric" });
-  plot.append(svg("text", { x: L, y: H - 6 }, label(data[0].start)),
-    svg("text", { x: W - R, y: H - 6, "text-anchor": "end" }, label(data.at(-1).start)));
+  // Name every third month, or every month when the history is short.
+  const every = t1 - t0 > 150 * 864e5 ? 3 : 1, month = new Date(t0);
+  month.setUTCDate(1);
+  for (month.setUTCMonth(month.getUTCMonth() + 1); month < t1; month.setUTCMonth(month.getUTCMonth() + 1)) {
+    const m = month.getUTCMonth(), cx = x(+month);
+    if (m % every || cx > W - R - 16) continue;
+    plot.append(svg("line", { class: "grid", x1: cx, x2: cx, y1: H - B, y2: H - B + 5 }),
+      svg("text", { x: cx, y: H - 6, "text-anchor": cx < L + 28 ? "start" : "middle" },
+        month.toLocaleDateString("da-DK", { month: "short", timeZone: "UTC", ...(m === 0 && { year: "numeric" }) })));
+  }
   if (a.usual_price) plot.append(svg("line", { class: "usual", x1: L, x2: W - R, y1: y(a.usual_price), y2: y(a.usual_price) }));
   // A price is fixed for its fortnight, so the line moves in steps, with gaps when nothing was on sale.
   let path = "", previous = null;
@@ -144,7 +151,8 @@ function chart(a, best) {
     tip.hidden = false;
   });
   plot.addEventListener("pointerleave", () => { tip.hidden = true; dot.setAttribute("visibility", "hidden"); });
-  return el("figure", {}, el("figcaption", { textContent: `Billigste pris for ${number(best.units)} stk. i kr.` +
+  return el("figure", {}, el("figcaption", { textContent: `Billigste pris for ${number(best.units)} stk. i kr. ` +
+    (t1 - t0 >= 364 * 864e5 ? "det seneste år." : `siden ${day(data[0].start, true)}.`) +
     (a.usual_price ? ` Stiplet linje: typisk pris (${kr(a.usual_price)})` : "") }), plot, tip);
 }
 
