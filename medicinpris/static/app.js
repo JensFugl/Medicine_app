@@ -123,11 +123,11 @@ function chart(a, best) {
   const every = t1 - t0 > 150 * 864e5 ? 3 : 1, month = new Date(t0);
   month.setUTCDate(1);
   for (month.setUTCMonth(month.getUTCMonth() + 1); month < t1; month.setUTCMonth(month.getUTCMonth() + 1)) {
-    const m = month.getUTCMonth(), cx = x(+month);
-    if (m % every || cx > W - R - 16) continue;
+    const cx = x(+month);
+    if (month.getUTCMonth() % every || cx > W - R - 16) continue;
     plot.append(svg("line", { class: "grid", x1: cx, x2: cx, y1: H - B, y2: H - B + 5 }),
-      svg("text", { x: cx, y: H - 6, "text-anchor": cx < L + 28 ? "start" : "middle" },
-        month.toLocaleDateString("da-DK", { month: "short", timeZone: "UTC", ...(m === 0 && { year: "numeric" }) })));
+      svg("text", { x: cx, y: H - 6, "text-anchor": "middle" },
+        month.toLocaleDateString("da-DK", { month: "short", timeZone: "UTC" })));
   }
   if (a.usual_price) plot.append(svg("line", { class: "usual", x1: L, x2: W - R, y1: y(a.usual_price), y2: y(a.usual_price) }));
   // A price is fixed for its fortnight, so the line moves in steps, with gaps when nothing was on sale.
