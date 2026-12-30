@@ -281,6 +281,10 @@ class HomeScreenApp(unittest.TestCase):
                 self.assertEqual(json.load(f)["packs"][0][-1], [100])
             with open(os.path.join(folder, "index.html"), encoding="utf-8") as f:
                 self.assertIn('src="browser.js"', f.read())
+            with open(os.path.join(folder, "calendar", f"{TODAY}.ics"), "rb") as f:
+                event = f.read().decode()
+            self.assertIn(f"DTSTART:{TODAY:%Y%m%d}T170000\r\n", event)
+            self.assertIn("TRIGGER:PT0S\r\n", event)
 
 
 if __name__ == "__main__":

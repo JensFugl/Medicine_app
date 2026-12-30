@@ -81,7 +81,9 @@ function card(m, open) {
   buy.onclick = () => openBuy(m);
   const edit = el("button", { className: "quiet", textContent: "Ret" });
   edit.onclick = () => openEdit(m);
-  node.append(el("div", { className: "actions" }, buy, edit));
+  const remind = el("button", { className: "quiet", textContent: "Påmind mig" });
+  remind.onclick = () => openRemind(m);
+  node.append(el("div", { className: "actions" }, buy, m.days_left >= 2 ? remind : null, edit));
   if (best) {
     const more = el("details", { open }, el("summary", { textContent: "Prisudvikling og alle pakninger" }));
     more.dataset.id = m.id;
@@ -251,6 +253,34 @@ $("#buy form").addEventListener("submit", (event) => {
   submit($("#buy"), () => backend.bought(buying.id, packs[$("#bought").value], Number($("#packs").value)));
 });
 
+const addDays = (n) => {
+  const d = new Date();
+  return new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate() + n)).toISOString().slice(0, 10);
+};
+function openRemind(m) {
+  const when = $("#when"), a = m.advice, suggested = a?.action === "wait" ? a.next_start : m.buy_from;
+  when.min = addDays(1);
+  when.max = addDays(Math.min(365, m.days_left - 1));   // the last day with medicine left
+  when.value = suggested < when.min ? when.min : suggested > when.max ? when.max : suggested;
+  $("#remind-for").textContent = `${title(m.own)}: du har nok til og med ${day(addDays(m.days_left - 1), true)}.`;
+  setReminder();
+  $("#remind").showModal();
+}
+function setReminder() {
+  const when = $("#when"), ok = when.checkValidity(), date = when.value.replaceAll("-", "");
+  $("#remind .error").textContent = ok ? "" : `Vælg en dato fra ${day(when.min)} til ${day(when.max, true)}.`;
+  if (!ok) return ["#ics", "#google"].forEach((id) => $(id).removeAttribute("href"));
+  $("#ics").href = `calendar/${when.value}.ics`;
+  $("#google").href = "https://calendar.google.com/calendar/render?" + new URLSearchParams({
+    action: "TEMPLATE", text: "Køb medicin", dates: `${date}T170000/${date}T171500`,
+    ctz: "Europe/Copenhagen", details: "Åbn Medicinpris, og se den billigste pakning." });
+}
+$("#when").addEventListener("input", setReminder);
+const android = /Android/.test(navigator.userAgent);
+$("#google").classList.add(android ? "primary" : "quiet");
+$("#ics").classList.add(android ? "quiet" : "primary");
+if (android) $("#ics").before($("#google"));
+
 document.querySelectorAll(".close").forEach((b) => { b.onclick = () => b.closest("dialog").close(); });
 $("#add").onclick = () => openEdit(null);
 $("#update").onclick = async () => {
@@ -272,10 +302,10 @@ $("#update").onclick = async () => {
 if (!backend.update) {
   // The home screen app: prices refresh by themselves, and there is no mail.
   $("#update").hidden = $("#mail").hidden = true;
-  $("#private").hidden = false;
+  $("#private").hidden = $("#upgrade").hidden = false;
   const installed = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
   const apple = /iPhone|iPad/.test(navigator.userAgent);
-  if (!installed && (apple || /Android/.test(navigator.userAgent))) {
+  if (!installed && (apple || android)) {
     $("#install").textContent = apple
       ? "Læg appen på hjemmeskærmen: Tryk på Del-knappen i Safari, og vælg Føj til hjemmeskærm. Gør det, før du tilføjer medicin, da listen ikke følger med."
       : "Læg appen på hjemmeskærmen: Tryk på menuen i Chrome, og vælg Føj til startskærm eller Installer app.";

@@ -6,14 +6,26 @@ the web host cannot tell which medicine somebody looks at either.
 """
 import json
 import shutil
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from . import advice
 from .advice import group_key
 
 STATIC = Path(__file__).parent / "static"
+REMINDER_DAYS = 400     # app.js offers dates up to a year ahead, and the site is rebuilt weekly
 PERIODS = 364 // advice.PERIOD_DAYS + 1     # the past year and the current period
+
+
+def reminder(day):
+    """A calendar event at 17:00. It names no medicine, as calendars are often shared."""
+    d = day.strftime("%Y%m%d")
+    return "\r\n".join([
+        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Medicinpris//DA", "BEGIN:VEVENT",
+        f"UID:{d}@medicinpris", f"DTSTAMP:{d}T000000Z", f"DTSTART:{d}T170000", f"DTEND:{d}T171500",
+        "SUMMARY:Køb medicin", "DESCRIPTION:Åbn Medicinpris\\, og se den billigste pakning.",
+        "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:Køb medicin", "TRIGGER:PT0S", "END:VALARM",
+        "END:VEVENT", "END:VCALENDAR", ""])
 
 
 def price_data(db, today):
@@ -42,7 +54,8 @@ def price_data(db, today):
 
 
 def build(db, folder, today=None):
-    data = price_data(db, today or date.today())
+    today = today or date.today()
+    data = price_data(db, today)
     folder = Path(folder)
     shutil.copytree(STATIC, folder, dirs_exist_ok=True)
     (folder / "server.js").unlink()
@@ -50,4 +63,9 @@ def build(db, folder, today=None):
     (folder / "index.html").write_text(page.replace('"server.js"', '"browser.js"'), "utf-8")
     (folder / "data.json").write_text(
         json.dumps(data, ensure_ascii=False, separators=(",", ":")), "utf-8")
+    # Real files, because iPhones often refuse calendar files made inside a home screen app.
+    (folder / "calendar").mkdir(exist_ok=True)
+    for n in range(REMINDER_DAYS):
+        day = today + timedelta(days=n)
+        (folder / "calendar" / f"{day}.ics").write_bytes(reminder(day).encode())
     return data["starts"][-1]

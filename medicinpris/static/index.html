@@ -18,6 +18,7 @@
   <h1>Medicinpris</h1>
   <p id="status"></p>
   <button id="update" class="quiet">Hent nye priser</button>
+  <a id="upgrade" class="button quiet" href="plus.html" hidden>Opgrader</a>
 </header>
 <main>
   <p id="notice" role="status" hidden></p>
@@ -75,6 +76,20 @@ medicin. Spring aldrig medicin over, og ændr aldrig dosis, på grund af prisen.
       <button class="primary">Læg til min beholdning</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="remind" aria-labelledby="remind-title">
+  <h2 id="remind-title">Påmind mig om at købe</h2>
+  <p class="muted" id="remind-for"></p>
+  <label for="when">Dato (kl. 17)</label>
+  <input id="when" type="date" required>
+  <p class="error" role="alert"></p>
+  <p>Vælg din kalender, og gem aftalen dér. Navnet på medicinen kommer ikke med.</p>
+  <div class="stack">
+    <a id="ics" class="button" target="_blank" rel="noopener">iPhone eller Outlook</a>
+    <a id="google" class="button" target="_blank" rel="noopener">Google Kalender</a>
+    <button type="button" class="quiet close">Luk</button>
+  </div>
 </dialog>
 <script src="server.js"></script>
 <script src="app.js"></script>

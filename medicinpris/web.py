@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -15,6 +15,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from . import download, store
 from .advice import PERIOD_DAYS, RUNNING_LOW_DAYS, StaleData, advise, current_period
 from .advice import days_left, remaining
+from .site import reminder
 
 STATIC = Path(__file__).parent / "static"
 
@@ -158,6 +159,10 @@ def create_app(db_path, today=date.today):
         with connect() as db, db:
             find(db, medicine_id)
             db.execute("DELETE FROM medicines WHERE id = ?", (medicine_id,))
+
+    @app.get("/calendar/{day}.ics")
+    def calendar(day: date):
+        return Response(reminder(day), media_type="text/calendar")
 
     app.mount("/", StaticFiles(directory=STATIC, html=True), name="static")
     return app

@@ -25,7 +25,7 @@ medicines. Everything is stored in `medicinpris.db` on your own computer.
 ### The home screen app
 
 The same page can run as a web app on a phone. There, the medicine list is kept on the phone
-only, and nothing about it is sent anywhere. It works offline with the last prices it fetched.
+only. A calendar reminder tells the web host (or Google) its date, but never the medicine. It works offline with the last prices it fetched.
 
 `.github/workflows/publish.yml` publishes it on GitHub Pages and refreshes the prices every week.
 To turn it on: merge to `main`, choose "GitHub Actions" as the source under Settings > Pages,
@@ -33,7 +33,10 @@ and run "Publish the app" from the Actions tab. GitHub pauses scheduled runs aft
 without activity in the repository; press "Enable workflow" on the Actions tab to resume.
 
 To host it elsewhere, run `python -m medicinpris build FOLDER` and upload the folder.
-It does not send reminders.
+It does not send reminders itself, but "Påmind mig" adds one to the phone's calendar.
+
+The upgrade page (`plus.html`) describes a Friday evening alert before a price rise. That alert
+does not exist yet, and the page says so.
 
 ### Reminders by mail
 
