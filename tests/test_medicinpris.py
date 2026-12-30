@@ -328,6 +328,16 @@ class HomeScreenApp(unittest.TestCase):
                   NOW + timedelta(days=rng.randint(0, 16))) for n in range(400)]
         compare(self, db, cases)
 
+    def test_waiting_list_links_to_the_form_once_there_is_one(self):
+        db = make_db({"000001": (100, {NOW: 100})})
+        for link, want in (("", "åbner snart"), ("https://forms.example/a?b=1&c=2", 'a?b=1&amp;c=2"')):
+            with tempfile.TemporaryDirectory() as folder, mock.patch.object(site, "WAITING_LIST", link):
+                site.build(db, folder, TODAY)
+                with open(os.path.join(folder, "waitlist.html"), encoding="utf-8") as f:
+                    page = f.read()
+            self.assertIn(want, page)
+            self.assertEqual("åbner snart" in page, not link)
+
     def test_build_leaves_out_coming_prices(self):
         db = make_db({"000001": (100, {NOW: 100, NEXT: 300})})
         with tempfile.TemporaryDirectory() as folder:

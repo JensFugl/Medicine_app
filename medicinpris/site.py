@@ -4,12 +4,18 @@ The app does its sums in the browser (static/browser.js) from data.json, so a
 person's medicines never leave their phone. All prices are in the one file, so
 the web host cannot tell which medicine somebody looks at either.
 """
+import html
 import json
+import re
 import shutil
 from datetime import date, timedelta
 from pathlib import Path
 
 from . import advice
+
+# Link to the sign-up form (such as a Google form) for the waiting list. While it is empty, the
+# page says that the list opens soon.
+WAITING_LIST = ""
 
 STATIC = Path(__file__).parent / "static"
 REMINDER_DAYS = 400     # app.js offers dates up to a year ahead, and the site is rebuilt weekly
@@ -63,6 +69,12 @@ def build(db, folder, today=None):
     (folder / "server.js").unlink()
     page = (folder / "index.html").read_text("utf-8")
     (folder / "index.html").write_text(page.replace('"server.js"', '"browser.js"'), "utf-8")
+    if WAITING_LIST:
+        page = (folder / "waitlist.html").read_text("utf-8")
+        link = (f'<a class="button primary wide" href="{html.escape(WAITING_LIST)}" target="_blank" '
+                'rel="noopener">Skriv mig på ventelisten</a>')
+        page = re.sub(r"<!-- join -->.*<!-- /join -->", lambda _: link, page)
+        (folder / "waitlist.html").write_text(page, "utf-8")
     (folder / "data.json").write_text(
         json.dumps(data, ensure_ascii=False, separators=(",", ":")), "utf-8")
     # Real files, because iPhones often refuse calendar files made inside a home screen app.

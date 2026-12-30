@@ -35,8 +35,9 @@ without activity in the repository; press "Enable workflow" on the Actions tab t
 To host it elsewhere, run `python -m medicinpris build FOLDER` and upload the folder.
 It does not send reminders itself, but "Påmind mig" adds one to the phone's calendar.
 
-The upgrade page (`plus.html`) describes a Friday evening alert before a price rise. That alert
-does not exist yet, and the page says so.
+The upgrade page (`plus.html`) describes a Friday evening alert before a price rise, for 29 kr. a
+year. That alert does not exist yet, so signing up leads to a waiting list (`waitlist.html`) and
+nobody pays. Put the link to the sign-up form in `WAITING_LIST` in `medicinpris/site.py`.
 
 ### Reminders by mail
 

@@ -1,7 +1,7 @@
 "use strict";
 // Newest version when online, the saved copy when offline or on a very slow connection.
 const CACHE = "medicinpris-1";
-const FILES = ["./", "style.css", "browser.js", "app.js", "plus.html", "manifest.json", "icon-192.png", "data.json"];
+const FILES = ["./", "style.css", "browser.js", "app.js", "plus.html", "waitlist.html", "manifest.json", "icon-192.png", "data.json"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
