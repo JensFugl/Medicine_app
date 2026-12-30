@@ -16,12 +16,14 @@ CREATE INDEX IF NOT EXISTS packs_group ON packs (atc, strength, form);
 CREATE TABLE IF NOT EXISTS prices (
     vnr TEXT, start TEXT, price REAL, PRIMARY KEY (vnr, start)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS periods (start TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS imported (url TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS sent (key TEXT PRIMARY KEY);
 """
 
 COLUMNS = ["ATC", "Lægemiddel", "Varenummer", "Pakning", "Styrke", "Form", "Firma", "Indikator"]
+SHEETS = ["Medicinpriser data", "DATA"]    # current name, and the one used in 2022
 _UNITS = re.compile(
-    r"^\s*(?:(\d+)\s*x\s*)?(\d+)\s*(?:\(\s*\d+\s*x\s*\d+\s*\)\s*)?(?:stk|doser)\b", re.I)
+    r"^\s*(?:(\d+)\s*x\s*)?(\d+)\s*(?:\(\s*\d+\s*x\s*\d+\s*\)\s*)?(?:stk|doser|dosis)\b", re.I)
 
 
 def connect(path):
@@ -58,9 +60,10 @@ def import_excel(db, path):
     import openpyxl
 
     book = openpyxl.load_workbook(path, read_only=True, data_only=True)
-    if "DATA" not in book.sheetnames:
-        raise ValueError(f"No sheet named DATA in {path}; found {book.sheetnames}")
-    rows = book["DATA"].iter_rows(values_only=True)
+    sheet = next((s for s in SHEETS if s in book.sheetnames), None)
+    if sheet is None:
+        raise ValueError(f"No sheet named {' or '.join(SHEETS)} in {path}; found {book.sheetnames}")
+    rows = book[sheet].iter_rows(values_only=True)
     header = list(next(rows))
     missing = [c for c in COLUMNS if c not in header]
     if missing:
@@ -83,6 +86,7 @@ def import_excel(db, path):
                       text["Firma"], text["Pakning"], parse_units(text["Pakning"])))
         prices += [(vnr, start, float(row[i])) for i, start in periods
                    if isinstance(row[i], (int, float)) and row[i] > 0]
+    book.close()
     if not prices:
         raise ValueError(f"No retail prices (AUP) in {path}")
     starts = [p for _, p in periods]

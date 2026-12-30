@@ -9,7 +9,7 @@ from unittest import mock
 import openpyxl
 
 from medicinpris import __main__ as cli
-from medicinpris import store
+from medicinpris import download, store
 from medicinpris.advice import StaleData, advise
 from medicinpris.message import write
 
@@ -39,7 +39,7 @@ def ask(db, left, vnr="000001", today=TODAY, **kw):
 class Units(unittest.TestCase):
     def test_parse(self):
         for text, want in {"100 stk. (blister)": 100, "3 x 112 stk.": 336, "120 doser": 120,
-                           "100 (2 x 50) stk.": 100, "200 doser (2 x 100)": 200, "98 stk": 98,
+                           "100 (2 x 50) stk.": 100, "200 doser (2 x 100)": 200, "98 stk": 98, "4 x 1 dosis": 4,
                            "5 ml": None, "1.000 IE (6 eng. sp.)": None,
                            "11 + 42 stk. (blister)": None, None: None}.items():
             self.assertEqual(store.parse_units(text), want, text)
@@ -74,6 +74,16 @@ class Decisions(unittest.TestCase):
                       "000003": (500, {NOW: 100})})
         self.assertEqual(ask(db, 10).pack["vnr"], "000002")
 
+    def test_only_tablets_and_capsules_cross_brands(self):
+        for form, atc, want in (("tabletter", "X01", "000002"),
+                                ("tabletter", "L04AD01", "000001"),
+                                ("tabletter", "A10BJ06", "000001"),
+                                ("inhalationspulver, hård kapsel", "X01", "000001"),
+                                ("injektionsvæske, opløsning i fyldt pen", "A10BJ06", "000001")):
+            db = make_db({"000001": (100, {NOW: 100}), "000002": (100, {NOW: 50})})
+            db.execute("UPDATE packs SET form = ?, atc = ?", (form, atc))
+            self.assertEqual(ask(db, 10).pack["vnr"], want, form)
+
     def test_high_price_is_flagged(self):
         old = {NOW - timedelta(days=14 * i): 100 for i in range(1, 11)}
         a = ask(make_db({"000001": (100, {**old, NOW: 200})}), 10)
@@ -99,6 +109,15 @@ class Decisions(unittest.TestCase):
         self.assertEqual(advise(db, "000001", 2, 60, TODAY - timedelta(days=10), TODAY).days_left, 20)
 
 
+class Download(unittest.TestCase):
+    def test_finds_the_single_link(self):
+        page = '<a href="https://cdn.example/1/medicinpriser-udgivet-21122026.xlsx">x</a>'
+        self.assertTrue(download.find_link(page + page).endswith("21122026.xlsx"))
+        for bad in ("", page + page.replace("2026", "2025"), page.replace("https", "http")):
+            with self.assertRaises(ValueError):
+                download.find_link(bad)
+
+
 class Files(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -109,9 +128,9 @@ class Files(unittest.TestCase):
         path = os.path.join(self.dir, "p.xlsx")
         db = store.connect(":memory:")
         self.addCleanup(db.close)
-        for price in (100, None):
+        for price, sheet in ((100, "DATA"), (None, "Medicinpriser data")):
             book = openpyxl.Workbook()
-            book.active.title = "DATA"
+            book.active.title = sheet
             book.active.append(store.COLUMNS + ["20260105"])
             for kind, value in (("AIP", 50), ("AUP", price), ("AUP_pr_DDD", 1)):
                 book.active.append(["X01", "Med", 1, "100 stk.", "10 mg", "tabletter", "F", kind, value])

@@ -11,6 +11,12 @@ MAX_STOCK_DAYS = 180
 MIN_SAVING_KR = 50
 HIGH_PRICE = 1.3        # times the median of the past year
 
+# ATC codes where another brand is never suggested, even for tablets.
+SAME_BRAND_ONLY = (
+    "A10BJ",    # Ozempic, Wegovy and Rybelsus share a code but treat different things
+    "L04AD",    # ciclosporin and tacrolimus: switching brand can be harmful
+)
+
 
 class StaleData(Exception):
     pass
@@ -34,6 +40,18 @@ class Advice:
     @property
     def high(self):
         return bool(self.usual_price and self.price >= HIGH_PRICE * self.usual_price)
+
+
+def interchangeable(own, other):
+    """Whether `other`, with the same ATC code, strength and form, may be suggested.
+
+    Other brands are only suggested for tablets and capsules. Injections, inhalers
+    and the like must be the same brand. So must the drugs in SAME_BRAND_ONLY.
+    """
+    form = own["form"].lower()
+    other_brands_ok = (("tablet" in form or "kaps" in form) and "inhalation" not in form
+                       and not own["atc"].startswith(SAME_BRAND_ONLY))
+    return other_brands_ok or own["name"] == other["name"]
 
 
 def days_left(units_left, as_of, units_per_day, today):
@@ -64,7 +82,8 @@ def advise(db, vnr, units_per_day, units_left, as_of, today, use_next=True):
 
     group = {r["vnr"]: dict(r) for r in db.execute(
         """SELECT * FROM packs WHERE atc = ? AND strength = ? AND form = ?
-           AND units IS NOT NULL""", (own["atc"], own["strength"], own["form"]))}
+           AND units IS NOT NULL""", (own["atc"], own["strength"], own["form"]))
+        if interchangeable(own, r)}
     # Suggest at most MAX_STOCK_DAYS of stock, but always allow the smallest pack
     # and the size the person already buys.
     room = (MAX_STOCK_DAYS - left) * units_per_day

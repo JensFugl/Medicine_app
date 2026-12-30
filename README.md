@@ -17,13 +17,12 @@ a large or small quantity on that particular day.
 Needs Python 3.11 or newer.
 
     pip install -r requirements.txt
-    python -m medicinpris import lmpriser_eSundhed_220110.xlsx
+    python -m medicinpris update                     # download the newest prices
     python -m medicinpris search gabapentin 800
 
 Copy `watchlist.example.toml` to `watchlist.toml` and fill in the medicines. Then:
 
     python -m medicinpris check                      # show the messages
-    python -m medicinpris check --date 2022-01-07    # try it on the old prices
     python -m medicinpris check --send               # mail them
 
 Mail is sent through Gmail unless `SMTP_HOST` is set. Set `SMTP_USER` and `SMTP_PASSWORD`
@@ -36,13 +35,16 @@ Mail is sent through Gmail unless `SMTP_HOST` is set. Set `SMTP_USER` and `SMTP_
 
 The last two need prices for a period that has not started. The free spreadsheet does not have
 them; the Medicines Agency's paid price files do, but there is no importer for those yet.
-Run `check` on the Monday a period starts, and on the Friday before once you have advance prices.
-It stops with an error when the imported prices have expired.
+Run `update` and then `check` every second Monday, when a price period starts. If the new file is
+not out yet, `check` stops with an error saying the prices have expired; try again later that day.
+`import FILE` loads a spreadsheet you downloaded yourself.
 
 ### Limits
 - Prices are before reimbursement (tilskud).
-- Packs count as equivalent when ATC code, strength and form match. This is close to, but not the
-  same as, the official substitution groups, so the pharmacy must confirm.
+- Tablets and capsules count as equivalent when ATC code, strength and form match. This is close
+  to, but not the same as, the official substitution groups, so the pharmacy must confirm. Other
+  forms, such as injections and inhalers, and a few drug groups listed in `advice.py`, are only
+  compared within the same brand.
 - Only packs counted in pieces or doses are supported, not ml or g.
 - `watchlist.toml` and the database hold health data and stay out of git. This repository is
   public, so do not run it in GitHub Actions either: the logs would be public too.

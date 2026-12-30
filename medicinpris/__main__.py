@@ -6,7 +6,7 @@ import tomllib
 from datetime import date
 from email.message import EmailMessage
 
-from . import store
+from . import download, store
 from .advice import StaleData, advise
 from .message import kr, write
 
@@ -72,7 +72,8 @@ def main(argv=None):
     p = argparse.ArgumentParser(prog="medicinpris", description="Medicine purchase alerts")
     p.add_argument("--db", default="medicinpris.db")
     sub = p.add_subparsers(dest="command", required=True)
-    c = sub.add_parser("import", help="load a price spreadsheet")
+    sub.add_parser("update", help="download and load the newest price spreadsheet")
+    c = sub.add_parser("import", help="load a price spreadsheet you have")
     c.add_argument("file")
     c = sub.add_parser("search", help="find a varenummer, e.g. search gabapentin 800")
     c.add_argument("text", nargs="+")
@@ -84,8 +85,13 @@ def main(argv=None):
     args = p.parse_args(argv)
     db = store.connect(args.db)
     try:
-        if args.command == "import":
-            packs, first, last = store.import_excel(db, args.file)
+        if args.command in ("import", "update"):
+            result = (download.update(db) if args.command == "update"
+                      else store.import_excel(db, args.file))
+            if result is None:
+                print("Already up to date")
+                return 0
+            packs, first, last = result
             print(f"Imported {packs} packs, price periods {first} to {last}")
         elif args.command == "search":
             for r in store.search(db, " ".join(args.text)):
