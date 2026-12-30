@@ -5,7 +5,7 @@ import sys
 from datetime import date
 from email.message import EmailMessage
 
-from . import download, store
+from . import download, site, store
 from .advice import StaleData, advise
 from .message import kr, write
 
@@ -70,6 +70,8 @@ def main(argv=None):
     c.add_argument("--date", type=date.fromisoformat, default=date.today())
     c.add_argument("--no-next", action="store_true", help="ignore prices that have not started")
     c.add_argument("--send", action="store_true")
+    c = sub.add_parser("build", help="write the home screen app, ready for web hosting")
+    c.add_argument("folder")
     c = sub.add_parser("serve", help="open the page in your browser")
     c.add_argument("--port", type=int, default=8000)
     c.add_argument("--no-browser", action="store_true")
@@ -87,6 +89,8 @@ def main(argv=None):
                 return 0
             packs, first, last = result
             print(f"Imported {packs} packs, price periods {first} to {last}")
+        elif args.command == "build":
+            print(f"Built {args.folder} with prices from {site.build(db, args.folder)}")
         elif args.command == "search":
             for r in store.search(db, " ".join(args.text)):
                 price = kr(r["price"]) if r["price"] else "-"

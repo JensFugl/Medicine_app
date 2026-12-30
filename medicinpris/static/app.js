@@ -23,22 +23,6 @@ const parse = (text) => text.trim() === "" ? NaN : Number(text.trim().replace(",
 // A weekly dose such as 1/7 a day is shown as "1 om ugen".
 const weekly = (perDay) => !Number.isInteger(perDay * 4) && Math.abs(perDay * 7 - Math.round(perDay * 7)) < 1e-6;
 
-async function api(method, path, body) {
-  let response;
-  try {
-    response = await fetch("/api/" + path, { method,
-      ...(body && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }) });
-  } catch {
-    throw new Error("Programmet svarer ikke. Er det stadig startet?");
-  }
-  if (response.status === 204) return null;
-  const data = await response.json().catch(() => null);
-  if (!response.ok) {
-    throw new Error(typeof data?.detail === "string" ? data.detail : "Tjek, at felterne er udfyldt rigtigt.");
-  }
-  return data;
-}
-
 function notice(text) {
   $("#notice").textContent = text;
   $("#notice").hidden = !text;
@@ -48,10 +32,12 @@ let medicines = [];
 
 async function load() {
   try {
-    const [status, list] = await Promise.all([api("GET", "status"), api("GET", "medicines")]);
+    const status = await backend.status(), list = await backend.medicines();
     medicines = list;
     $("#status").textContent = status.valid ? `Priserne gælder til og med ${day(status.until)}` : "Ingen aktuelle priser";
-    notice(status.valid ? "" : status.newest
+    notice(status.valid ? "" : !backend.update
+      ? "Priserne er udløbet, og de nye er ikke klar endnu. Prøv igen senere i dag eller i morgen."
+      : status.newest
       ? "Priserne er udløbet. Hent nye priser for at se, hvad du skal købe."
       : "Start med at hente priserne. Det tager cirka et halvt minut.");
     $("#add").disabled = !status.newest;
@@ -197,7 +183,7 @@ $("#q").addEventListener("input", () => {
   timer = setTimeout(async () => {
     const mine = ++searches, q = $("#q").value.trim();
     try {
-      const found = q.length < 2 ? [] : await api("GET", "search?q=" + encodeURIComponent(q));
+      const found = q.length < 2 ? [] : await backend.search(q);
       if (mine !== searches) return;
       $("#results").replaceChildren(...found.map((p) => {
         const button = el("button", { type: "button" }, el("strong", { textContent: title(p) }),
@@ -234,28 +220,27 @@ $("#edit form").addEventListener("submit", (event) => {
     if (!(use > 0)) throw new Error("Skriv, hvor meget du bruger, fx 1 eller 0,5.");
     if (!(left >= 0)) throw new Error("Skriv, hvor mange du har tilbage, fx 30.");
     const body = { per_day: use / Number($("#per").value), left, email: $("#email").value.trim() };
-    if (editing) await api("PUT", `medicines/${editing.id}`, body);
-    else await api("POST", "medicines", { ...body, vnr: chosen.vnr });
+    if (editing) await backend.change(editing.id, body);
+    else await backend.add(chosen, body);
   });
 });
 $("#remove").addEventListener("click", () => {
-  if (confirm(`Fjern ${title(editing.own)} fra listen?`)) submit($("#edit"), () => api("DELETE", `medicines/${editing.id}`));
+  if (confirm(`Fjern ${title(editing.own)} fra listen?`)) submit($("#edit"), () => backend.remove(editing.id));
 });
 
-let buying = null;
+let buying = null, packs = [];
 function openBuy(m) {
   buying = m;
   $("#buy .error").textContent = "";
-  const packs = m.advice?.options.length ? m.advice.options : [m.own];
-  const best = m.advice?.best;
-  const ordered = best ? [best, ...packs.filter((p) => p.vnr !== best.vnr)] : packs;
-  $("#bought").replaceChildren(...ordered.map((p) => el("option", { value: p.vnr, textContent: `${p.name}, ${p.pack}` })));
+  const options = m.advice?.options.length ? m.advice.options : [m.own], best = m.advice?.best;
+  packs = best ? [best, ...options.filter((p) => p.vnr !== best.vnr)] : options;
+  $("#bought").replaceChildren(...packs.map((p, i) => el("option", { value: i, textContent: `${p.name}, ${p.pack}` })));
   $("#packs").value = 1;
   $("#buy").showModal();
 }
 $("#buy form").addEventListener("submit", (event) => {
   event.preventDefault();
-  submit($("#buy"), () => api("POST", `medicines/${buying.id}/bought`, { vnr: $("#bought").value, packs: Number($("#packs").value) }));
+  submit($("#buy"), () => backend.bought(buying.id, packs[$("#bought").value], Number($("#packs").value)));
 });
 
 document.querySelectorAll(".close").forEach((b) => { b.onclick = () => b.closest("dialog").close(); });
@@ -265,7 +250,7 @@ $("#update").onclick = async () => {
   button.disabled = true;
   button.textContent = "Henter priser…";
   try {
-    const { new: isNew } = await api("POST", "update");
+    const { new: isNew } = await backend.update();
     await load();
     if (!isNew) notice("Der er ikke kommet nye priser endnu.");
   } catch (error) {
@@ -275,4 +260,25 @@ $("#update").onclick = async () => {
     button.textContent = "Hent nye priser";
   }
 };
+
+if (!backend.update) {
+  // The home screen app: prices refresh by themselves, and there is no mail.
+  $("#update").hidden = $("#mail").hidden = true;
+  $("#private").hidden = false;
+  const installed = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+  const apple = /iPhone|iPad/.test(navigator.userAgent);
+  if (!installed && (apple || /Android/.test(navigator.userAgent))) {
+    $("#install").textContent = apple
+      ? "Læg appen på hjemmeskærmen: Tryk på Del-knappen i Safari, og vælg Føj til hjemmeskærm. Gør det, før du tilføjer medicin, da listen ikke følger med."
+      : "Læg appen på hjemmeskærmen: Tryk på menuen i Chrome, og vælg Føj til startskærm eller Installer app.";
+    $("#install").hidden = false;
+  }
+}
+// Phones keep apps open for days, so refresh when the person comes back to it.
+let loaded = Date.now();
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden || Date.now() - loaded < 6e5 || document.querySelector("dialog[open]")) return;
+  loaded = Date.now();
+  load();
+});
 load();

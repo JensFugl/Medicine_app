@@ -43,16 +43,16 @@ class Advice:
         return bool(self.usual_price and self.price >= HIGH_PRICE * self.usual_price)
 
 
-def interchangeable(own, other):
-    """Whether `other`, with the same ATC code, strength and form, may be suggested.
+def group_key(pack):
+    """Packs with the same key may be suggested in place of each other.
 
     Other brands are only suggested for tablets and capsules. Injections, inhalers
     and the like must be the same brand. So must the drugs in SAME_BRAND_ONLY.
     """
-    form = own["form"].lower()
+    form = pack["form"].lower()
     other_brands_ok = (("tablet" in form or "kaps" in form) and "inhalation" not in form
-                       and not own["atc"].startswith(SAME_BRAND_ONLY))
-    return other_brands_ok or own["name"] == other["name"]
+                       and not pack["atc"].startswith(SAME_BRAND_ONLY))
+    return (pack["atc"], pack["strength"], pack["form"], "" if other_brands_ok else pack["name"])
 
 
 def remaining(units_left, as_of, units_per_day, today):
@@ -88,13 +88,7 @@ def advise(db, vnr, units_per_day, units_left, as_of, today, use_next=True):
     group = {r["vnr"]: dict(r) for r in db.execute(
         """SELECT * FROM packs WHERE atc = ? AND strength = ? AND form = ?
            AND units IS NOT NULL""", (own["atc"], own["strength"], own["form"]))
-        if interchangeable(own, r)}
-    # Suggest at most MAX_STOCK_DAYS of stock, but always allow the smallest pack
-    # and the size the person already buys.
-    room = (MAX_STOCK_DAYS - left) * units_per_day
-    smallest = min(p["units"] for p in group.values())
-    fits = {v for v, p in group.items() if p["units"] <= max(room, smallest, own["units"])}
-
+        if group_key(r) == group_key(own)}
     year_ago = (date.fromisoformat(now) - timedelta(days=364)).isoformat()
     following = (date.fromisoformat(now) + timedelta(days=PERIOD_DAYS)).isoformat()
     by_period = defaultdict(dict)
@@ -102,6 +96,12 @@ def advise(db, vnr, units_per_day, units_left, as_of, today, use_next=True):
     for r in db.execute(f"""SELECT * FROM prices WHERE vnr IN ({marks})
                             AND start >= ? AND start <= ?""", [*group, year_ago, following]):
         by_period[r["start"]][r["vnr"]] = r["price"]
+
+    # Suggest at most MAX_STOCK_DAYS of stock, but always allow the smallest pack
+    # on sale and the size the person already buys.
+    room = (MAX_STOCK_DAYS - left) * units_per_day
+    smallest = min((group[v]["units"] for v in by_period.get(now, {})), default=0)
+    fits = {v for v, p in group.items() if p["units"] <= max(room, smallest, own["units"])}
 
     def cheapest(start):
         """(price per unit, varenummer) of the best pack in a period, or None."""
@@ -121,7 +121,7 @@ def advise(db, vnr, units_per_day, units_left, as_of, today, use_next=True):
     if len(past) >= 6:
         advice.usual_price = median(past) * pack["units"]
     advice.options = sorted(((group[v], price) for v, price in by_period[now].items()),
-                            key=lambda o: o[1] / o[0]["units"])
+                            key=lambda o: (o[1] / o[0]["units"], o[0]["vnr"]))
     advice.history = [(s, c[0] * pack["units"]) for s in sorted(by_period)
                       if s <= now and (c := cheapest(s))]
 

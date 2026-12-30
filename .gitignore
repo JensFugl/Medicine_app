@@ -133,3 +133,4 @@ dmypy.json
 
 # Medicinpris: personal health data and local database
 *.db
+/site/

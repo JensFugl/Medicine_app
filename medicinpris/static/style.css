@@ -1,15 +1,21 @@
 :root {
   color-scheme: light dark;
-  --page: light-dark(#f4f6f5, #121514); --card: light-dark(#fff, #1c201f);
-  --ink: light-dark(#17201d, #eef2f0); --muted: light-dark(#59645f, #a3aeaa);
-  --line: light-dark(#dbe1de, #343b38); --accent: light-dark(#0b6b50, #5cc7a3);
-  --on-accent: light-dark(#fff, #08241b); --series: light-dark(#257de0, #338ced);
-  --act: light-dark(#8a3b00, #ffb27a); --act-bg: light-dark(#ffeadb, #43270f);
-  --wait: light-dark(#1d4f8f, #a5c8f5); --wait-bg: light-dark(#e3eefb, #1b2f49);
-  --bad: light-dark(#a8221b, #ff9d95);
+  --page: #f4f6f5; --card: #fff; --ink: #17201d; --muted: #59645f;
+  --line: #dbe1de; --accent: #0b6b50; --on-accent: #fff; --series: #257de0;
+  --act: #8a3b00; --act-bg: #ffeadb; --wait: #1d4f8f; --wait-bg: #e3eefb;
+  --bad: #a8221b;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #121514; --card: #1c201f; --ink: #eef2f0; --muted: #a3aeaa;
+    --line: #343b38; --accent: #5cc7a3; --on-accent: #08241b; --series: #338ced;
+    --act: #ffb27a; --act-bg: #43270f; --wait: #a5c8f5; --wait-bg: #1b2f49;
+    --bad: #ff9d95;
+  }
 }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--page); color: var(--ink);
+body { margin: 0; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: var(--page); color: var(--ink);
   font: 1rem/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
 header, main, footer { max-width: 42rem; margin: 0 auto; padding: 0 1rem; }
 header { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0 1rem;
@@ -31,6 +37,7 @@ button:disabled { opacity: .55; cursor: default; }
 #add { width: 100%; }
 
 #notice { padding: .75rem 1rem; border-radius: .5rem; background: var(--act-bg); color: var(--act); }
+#install { padding: .75rem 1rem; border-radius: .5rem; background: var(--wait-bg); color: var(--wait); }
 .empty { text-align: center; color: var(--muted); padding: 2rem 1rem; margin: 0; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: .75rem;
   padding: 1rem; margin-bottom: 1rem; }

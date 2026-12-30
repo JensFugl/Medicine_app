@@ -1,6 +1,10 @@
 import contextlib
 import io
+import json
 import os
+import random
+import shutil
+import subprocess
 import tempfile
 import unittest
 from datetime import date, timedelta
@@ -10,10 +14,10 @@ import openpyxl
 from fastapi.testclient import TestClient
 
 from medicinpris import __main__ as cli
-from medicinpris import download, store
+from medicinpris import download, site, store
 from medicinpris.advice import StaleData, advise
 from medicinpris.message import write
-from medicinpris.web import create_app
+from medicinpris.web import _medicine, create_app
 
 NOW = date(2026, 1, 5)
 TODAY = date(2026, 1, 16)            # the Friday before the next period
@@ -215,6 +219,68 @@ class Page(unittest.TestCase):
             self.assertIn(self.add(**bad).status_code, (400, 422), bad)
         self.assertEqual(self.web.post("/api/update", headers={"Origin": "https://evil.example"}).status_code, 403)
         self.assertEqual(self.web.get("/api/medicines", headers={"Host": "evil.example"}).status_code, 400)
+
+
+
+SAME_IN_BROWSER = """
+const { readData, describe } = require(process.argv[1]);
+const { raw, cases } = JSON.parse(require("fs").readFileSync(0, "utf8"));
+const data = readData(raw), packs = new Map(data.packs.map((p) => [p.vnr, p]));
+console.log(JSON.stringify(cases.map(([m, today]) => describe(data, { ...m, own: packs.get(m.vnr) }, today))));
+"""
+
+
+def compare(test, db, cases):
+    """Check that browser.js and advice.py agree on [(medicine, today)]."""
+    raw = site.price_data(db, max(today for _, today in cases))
+    run = subprocess.run(
+        ["node", "-e", SAME_IN_BROWSER, str(site.STATIC / "browser.js")], text=True,
+        input=json.dumps({"raw": raw, "cases": [[m, t.isoformat()] for m, t in cases]}),
+        capture_output=True, check=True)
+
+    def same(got, want, where):
+        if isinstance(want, dict):
+            for k in want.keys() - {"firm", "saving", "next_start", "next_price"}:
+                same(got[k], want[k], f"{where}.{k}")
+        elif isinstance(want, list):
+            test.assertEqual(len(got), len(want), where)
+            for n, pair in enumerate(zip(got, want)):
+                same(*pair, f"{where}[{n}]")
+        elif isinstance(want, float) and got is not None:
+            test.assertAlmostEqual(got, want, delta=0.011, msg=where)
+        else:
+            test.assertEqual(got, want, where)
+
+    for (m, today), got in zip(cases, json.loads(run.stdout), strict=True):
+        same(got, _medicine(db, m, today), f"{m} {today}")
+
+
+class HomeScreenApp(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_browser_gives_the_same_advice(self):
+        rng = random.Random(1)
+        starts = [NOW - timedelta(days=14 * i) for i in range(35)]
+        db = make_db({f"{n:06}": (rng.choice([10, 28, 30, 98, 100, 250]),
+                                  {s: rng.randint(20, 900) for s in starts if rng.random() < .8})
+                      for n in range(1, 60)})
+        for n in range(1, 60):
+            db.execute("UPDATE packs SET strength = ?, form = ? WHERE vnr = ?",
+                       (f"{n % 9} mg", "inhalator" if n % 9 == 0 else "tabletter", f"{n:06}"))
+        known = [p[0] for p in site.price_data(db, NOW)["packs"]]
+        cases = [({"id": n, "vnr": rng.choice(known), "per_day": rng.choice([.5, 1, 3, 1 / 7]),
+                   "units_left": rng.randint(0, 300), "email": "",
+                   "counted_on": (NOW - timedelta(days=rng.randint(0, 40))).isoformat()},
+                  NOW + timedelta(days=rng.randint(0, 16))) for n in range(400)]
+        compare(self, db, cases)
+
+    def test_build_leaves_out_coming_prices(self):
+        db = make_db({"000001": (100, {NOW: 100, NEXT: 300})})
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertEqual(site.build(db, folder, TODAY), NOW.isoformat())
+            with open(os.path.join(folder, "data.json"), encoding="utf-8") as f:
+                self.assertEqual(json.load(f)["packs"][0][-1], [100])
+            with open(os.path.join(folder, "index.html"), encoding="utf-8") as f:
+                self.assertIn('src="browser.js"', f.read())
 
 
 if __name__ == "__main__":

@@ -22,6 +22,19 @@ Needs Python 3.11 or newer.
 The page opens in your browser. Press "Hent nye priser" to download the prices, then add your
 medicines. Everything is stored in `medicinpris.db` on your own computer.
 
+### The home screen app
+
+The same page can run as a web app on a phone. There, the medicine list is kept on the phone
+only, and nothing about it is sent anywhere. It works offline with the last prices it fetched.
+
+`.github/workflows/publish.yml` publishes it on GitHub Pages and refreshes the prices every week.
+To turn it on: merge to `main`, choose "GitHub Actions" as the source under Settings > Pages,
+and run "Publish the app" from the Actions tab. GitHub pauses scheduled runs after 60 days
+without activity in the repository; press "Enable workflow" on the Actions tab to resume.
+
+To host it elsewhere, run `python -m medicinpris build FOLDER` and upload the folder.
+It does not send reminders.
+
 ### Reminders by mail
 
     python -m medicinpris update          # download the newest prices
@@ -52,6 +65,6 @@ not out yet, `check` stops with an error saying the prices have expired; try aga
 - Only packs counted in pieces or doses are supported, not ml or g.
 - The page has no login and only answers on the computer it runs on. Putting it online needs user
   accounts first.
-- The database holds health data and stays out of git. This repository is public, so do not run it in GitHub Actions either: the logs would be public too.
+- The database holds health data and stays out of git. This repository is public, so do not run `check` in GitHub Actions either: the logs would be public too.
 
 Tests: `pip install httpx`, then `python -m unittest discover -s tests`

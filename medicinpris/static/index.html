@@ -2,10 +2,16 @@
 <html lang="da">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:">
 <title>Medicinpris</title>
-<link rel="icon" href="data:,">
-<link rel="stylesheet" href="/static/style.css">
+<meta name="theme-color" content="#f4f6f5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121514" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-title" content="Medicinpris">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
@@ -15,11 +21,13 @@
 </header>
 <main>
   <p id="notice" role="status" hidden></p>
+  <p id="install" hidden></p>
   <section id="list" aria-label="Min medicin"></section>
   <button id="add" class="primary">Tilføj medicin</button>
 </main>
 <footer>Priserne er før tilskud. Spørg altid apoteket, om en pakning kan erstatte din sædvanlige
-medicin. Spring aldrig medicin over, og ændr aldrig dosis, på grund af prisen.</footer>
+medicin. Spring aldrig medicin over, og ændr aldrig dosis, på grund af prisen.
+<span id="private" hidden>Din medicinliste gemmes kun på denne enhed.</span></footer>
 
 <dialog id="edit" aria-labelledby="edit-title">
   <form>
@@ -40,8 +48,10 @@ medicin. Spring aldrig medicin over, og ændr aldrig dosis, på grund af prisen.
       </div>
       <label for="left">Hvor mange har du tilbage i dag?</label>
       <input id="left" inputmode="decimal" autocomplete="off">
-      <label for="email">Mail til påmindelser (valgfri)</label>
-      <input id="email" type="email" autocomplete="email">
+      <div id="mail">
+        <label for="email">Mail til påmindelser (valgfri)</label>
+        <input id="email" type="email" autocomplete="email">
+      </div>
     </div>
     <p class="error" role="alert"></p>
     <div class="actions">
@@ -66,6 +76,7 @@ medicin. Spring aldrig medicin over, og ændr aldrig dosis, på grund af prisen.
     </div>
   </form>
 </dialog>
-<script src="/static/app.js"></script>
+<script src="server.js"></script>
+<script src="app.js"></script>
 </body>
 </html>
