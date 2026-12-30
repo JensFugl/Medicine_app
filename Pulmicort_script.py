@@ -116,7 +116,7 @@ import pandas as pd
 from sqlalchemy.sql.sqltypes import INTEGER
 
 
-db = create_engine('mysql://jens:gj2PWWhCTw2GSH8@test-db.cu0mjlmttufo.eu-central-1.rds.amazonaws.com:3306/db_medicine_app')
+db = create_engine(os.environ['DATABASE_URL'])
 '''
 data = df.drop(columns = ['Lægemiddel/varenummer', 'Styrke', 'Pakning'])
 from datetime import date

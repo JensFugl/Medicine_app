@@ -130,3 +130,7 @@ dmypy.json
 
 # Pyre type checker
 .pyre/
+
+# Medicinpris: personal health data and local database
+*.db
+/site/
