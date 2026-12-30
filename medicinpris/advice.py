@@ -11,12 +11,6 @@ MAX_STOCK_DAYS = 180
 MIN_SAVING_KR = 50
 HIGH_PRICE = 1.3        # times the median of the past year
 
-# ATC codes where another brand is never suggested, even for tablets.
-SAME_BRAND_ONLY = (
-    "A10BJ",    # Ozempic, Wegovy and Rybelsus share a code but treat different things
-    "L04AD",    # ciclosporin and tacrolimus: switching brand can be harmful
-)
-
 
 class StaleData(Exception):
     pass
@@ -43,16 +37,32 @@ class Advice:
         return bool(self.usual_price and self.price >= HIGH_PRICE * self.usual_price)
 
 
-def group_key(pack):
-    """Packs with the same key may be suggested in place of each other.
+def alternatives(db, own, period):
+    """Packs that may be suggested: {varenummer: pack}.
 
-    Other brands are only suggested for tablets and capsules. Injections, inhalers
-    and the like must be the same brand. So must the drugs in SAME_BRAND_ONLY.
+    These are all packs of the person's own product, and what the Medicines Agency
+    lists in this price period as substitutes for their pack or another size of it.
     """
-    form = pack["form"].lower()
-    other_brands_ok = (("tablet" in form or "kaps" in form) and "inhalation" not in form
-                       and not pack["atc"].startswith(SAME_BRAND_ONLY))
-    return (pack["atc"], pack["strength"], pack["form"], "" if other_brands_ok else pack["name"])
+    group = {r["vnr"]: dict(r) for r in db.execute(
+        """SELECT * FROM packs WHERE name = ? AND strength = ? AND form = ?
+           AND units IS NOT NULL""", (own["name"], own["strength"], own["form"]))}
+    official = dict(db.execute(
+        f"""SELECT vnr, grp FROM substitutes WHERE period = ?
+            AND vnr IN ({",".join("?" * len(group))})""", (period, *group)).fetchall())
+
+    def same_kind(pack):
+        # Packs with and without e.g. an inhaler ("30 stk. + inhalator") are not mixed. A pack
+        # of the same size in another official group is not a substitute either.
+        return ("+" in pack["pack"]) == ("+" in own["pack"]) and (
+            pack["units"] != own["units"] or own["vnr"] not in official)
+
+    groups = {grp for vnr, grp in official.items()
+              if vnr == own["vnr"] or same_kind(group[vnr])}
+    for r in db.execute(
+            f"""SELECT * FROM packs WHERE units IS NOT NULL AND vnr IN (SELECT vnr FROM substitutes
+                WHERE period = ? AND grp IN ({",".join("?" * len(groups))}))""", (period, *groups)):
+        group[r["vnr"]] = dict(r)
+    return group
 
 
 def remaining(units_left, as_of, units_per_day, today):
@@ -85,10 +95,7 @@ def advise(db, vnr, units_per_day, units_left, as_of, today, use_next=True):
     now = current_period(db, today)
     left = days_left(units_left, as_of, units_per_day, today)
 
-    group = {r["vnr"]: dict(r) for r in db.execute(
-        """SELECT * FROM packs WHERE atc = ? AND strength = ? AND form = ?
-           AND units IS NOT NULL""", (own["atc"], own["strength"], own["form"]))
-        if group_key(r) == group_key(own)}
+    group = alternatives(db, own, now)
     year_ago = (date.fromisoformat(now) - timedelta(days=364)).isoformat()
     following = (date.fromisoformat(now) + timedelta(days=PERIOD_DAYS)).isoformat()
     by_period = defaultdict(dict)

@@ -25,7 +25,7 @@ medicines. Everything is stored in `medicinpris.db` on your own computer.
 ### The home screen app
 
 The same page can run as a web app on a phone. There, the medicine list is kept on the phone
-only, and nothing about it is sent anywhere. It works offline with the last prices it fetched.
+only. A calendar reminder tells the web host (or Google) its date, but never the medicine. It works offline with the last prices it fetched.
 
 `.github/workflows/publish.yml` publishes it on GitHub Pages and refreshes the prices every week.
 To turn it on: merge to `main`, choose "GitHub Actions" as the source under Settings > Pages,
@@ -33,7 +33,11 @@ and run "Publish the app" from the Actions tab. GitHub pauses scheduled runs aft
 without activity in the repository; press "Enable workflow" on the Actions tab to resume.
 
 To host it elsewhere, run `python -m medicinpris build FOLDER` and upload the folder.
-It does not send reminders.
+It does not send reminders itself, but "Påmind mig" adds one to the phone's calendar.
+
+The upgrade page (`plus.html`) describes a Friday evening alert before a price rise, for 29 kr. a
+year. That alert does not exist yet, so signing up leads to a waiting list (`waitlist.html`) and
+nobody pays. Put the link to the sign-up form in `WAITING_LIST` in `medicinpris/site.py`.
 
 ### Reminders by mail
 
@@ -57,11 +61,12 @@ not out yet, `check` stops with an error saying the prices have expired; try aga
 `import FILE` loads a spreadsheet you downloaded yourself.
 
 ### Limits
-- Prices are before reimbursement (tilskud).
-- Tablets and capsules count as equivalent when ATC code, strength and form match. This is close
-  to, but not the same as, the official substitution groups, so the pharmacy must confirm. Other
-  forms, such as injections and inhalers, and a few drug groups listed in `advice.py`, are only
-  compared within the same brand.
+- Prices are before reimbursement (tilskud). They include the 10 kr. dispensing fee, like the
+  prices on medicinpriser.dk.
+- Another brand is only suggested when the Medicines Agency's API (https://api.medicinpriser.dk)
+  lists it as a substitute for the person's product in the current price period. If the API gave
+  no answer, only the person's own brand is suggested. The app may suggest another pack size than
+  usual, so the pharmacy must still confirm.
 - Only packs counted in pieces or doses are supported, not ml or g.
 - The page from `serve` has no login and only answers on its own computer. Do not put that version
   online; publish the home screen app instead.

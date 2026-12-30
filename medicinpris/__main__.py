@@ -5,7 +5,7 @@ import sys
 from datetime import date
 from email.message import EmailMessage
 
-from . import download, site, store
+from . import download, site, store, substitutes
 from .advice import StaleData, advise
 from .message import kr, write
 
@@ -86,9 +86,14 @@ def main(argv=None):
                       else store.import_excel(db, args.file))
             if result is None:
                 print("Already up to date")
-                return 0
-            packs, first, last = result
-            print(f"Imported {packs} packs, price periods {first} to {last}")
+            else:
+                packs, first, last = result
+                print(f"Imported {packs} packs, price periods {first} to {last}")
+            if args.command == "update":
+                print("Fetching the official substitutes. The first time takes some minutes.",
+                      flush=True)
+                if left := substitutes.update(db):
+                    print(f"No answer for {left} packs. Only their own brand is suggested for now.")
         elif args.command == "build":
             print(f"Built {args.folder} with prices from {site.build(db, args.folder)}")
         elif args.command == "search":

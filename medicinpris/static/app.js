@@ -18,6 +18,8 @@ const number = (n) => n.toLocaleString("da-DK", { maximumFractionDigits: 2 });
 const day = (iso, year) => new Date(iso + "T12:00").toLocaleDateString("da-DK",
   { day: "numeric", month: "long", ...(year && { year: "numeric" }) });
 const title = (p) => `${p.name} ${p.strength}`.trim();
+// The form is only named when it differs from what the person normally gets.
+const packText = (p, own) => `${p.pack}${p.form === own.form ? "" : ` ${p.form}`}, varenr.\u00a0${p.vnr}`;
 const unit = (p) => /tablet/i.test(p.form) ? "tabletter" : /kaps/i.test(p.form) ? "kapsler" : "doser";
 const parse = (text) => text.trim() === "" ? NaN : Number(text.trim().replace(",", "."));
 // A weekly dose such as 1/7 a day is shown as "1 om ugen".
@@ -71,7 +73,7 @@ function card(m, open) {
     node.append(el("div", { className: "best" },
       el("div", {}, el("div", { className: "muted", textContent: "Billigste pakning nu" }),
         el("strong", { textContent: best.name }),
-        el("div", { textContent: `${best.pack}, varenr.\u00a0${best.vnr}` })),
+        el("div", { textContent: packText(best, m.own) })),
       el("div", { className: "num" }, el("div", { className: "price", textContent: kr(best.price) }))));
     const extra = m.own.price && best.vnr !== m.own.vnr ? m.own.price / m.own.units * best.units - best.price : 0;
     if (extra >= 1) node.append(el("p", { textContent: `Din sædvanlige pakning er ${kr(extra)} dyrere for samme mængde.` }));
@@ -81,20 +83,22 @@ function card(m, open) {
   buy.onclick = () => openBuy(m);
   const edit = el("button", { className: "quiet", textContent: "Ret" });
   edit.onclick = () => openEdit(m);
-  node.append(el("div", { className: "actions" }, buy, edit));
+  const remind = el("button", { className: "quiet", textContent: "Påmind mig" });
+  remind.onclick = () => openRemind(m);
+  node.append(el("div", { className: "actions" }, buy, m.days_left >= 2 ? remind : null, edit));
   if (best) {
     const more = el("details", { open }, el("summary", { textContent: "Prisudvikling og alle pakninger" }));
     more.dataset.id = m.id;
     if (a.history.length > 1) more.append(chart(a, best));
-    more.append(options(a.options));
+    more.append(options(a.options, m.own));
     node.append(more);
   }
   return node;
 }
 
-function options(list) {
+function options(list, own) {
   const rows = list.map((p) => el("tr", {},
-    el("td", {}, p.name, el("br"), el("span", { className: "muted", textContent: `${p.pack}, varenr.\u00a0${p.vnr}` })),
+    el("td", {}, p.name, el("br"), el("span", { className: "muted", textContent: packText(p, own) })),
     el("td", { className: "num", textContent: kr(p.price) }),
     el("td", { className: "num", textContent: kr(p.price / p.units) })));
   return el("div", { className: "scroll" }, el("table", {},
@@ -251,6 +255,34 @@ $("#buy form").addEventListener("submit", (event) => {
   submit($("#buy"), () => backend.bought(buying.id, packs[$("#bought").value], Number($("#packs").value)));
 });
 
+const addDays = (n) => {
+  const d = new Date();
+  return new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate() + n)).toISOString().slice(0, 10);
+};
+function openRemind(m) {
+  const when = $("#when"), a = m.advice, suggested = a?.action === "wait" ? a.next_start : m.buy_from;
+  when.min = addDays(1);
+  when.max = addDays(Math.min(365, m.days_left - 1));   // the last day with medicine left
+  when.value = suggested < when.min ? when.min : suggested > when.max ? when.max : suggested;
+  $("#remind-for").textContent = `${title(m.own)}: du har nok til og med ${day(addDays(m.days_left - 1), true)}.`;
+  setReminder();
+  $("#remind").showModal();
+}
+function setReminder() {
+  const when = $("#when"), ok = when.checkValidity(), date = when.value.replaceAll("-", "");
+  $("#remind .error").textContent = ok ? "" : `Vælg en dato fra ${day(when.min)} til ${day(when.max, true)}.`;
+  if (!ok) return ["#ics", "#google"].forEach((id) => $(id).removeAttribute("href"));
+  $("#ics").href = `calendar/${when.value}.ics`;
+  $("#google").href = "https://calendar.google.com/calendar/render?" + new URLSearchParams({
+    action: "TEMPLATE", text: "Køb medicin", dates: `${date}T170000/${date}T171500`,
+    ctz: "Europe/Copenhagen", details: "Åbn Medicinpris, og se den billigste pakning." });
+}
+$("#when").addEventListener("input", setReminder);
+const android = /Android/.test(navigator.userAgent);
+$("#google").classList.add(android ? "primary" : "quiet");
+$("#ics").classList.add(android ? "quiet" : "primary");
+if (android) $("#ics").before($("#google"));
+
 document.querySelectorAll(".close").forEach((b) => { b.onclick = () => b.closest("dialog").close(); });
 $("#add").onclick = () => openEdit(null);
 $("#update").onclick = async () => {
@@ -260,7 +292,8 @@ $("#update").onclick = async () => {
   try {
     const { new: isNew } = await backend.update();
     await load();
-    if (!isNew) notice("Der er ikke kommet nye priser endnu.");
+    notice(isNew ? "Priserne er hentet. Forslag om andre mærker følger i løbet af de næste minutter."
+      : "Der er ikke kommet nye priser endnu.");
   } catch (error) {
     notice(error.message);
   } finally {
@@ -272,10 +305,10 @@ $("#update").onclick = async () => {
 if (!backend.update) {
   // The home screen app: prices refresh by themselves, and there is no mail.
   $("#update").hidden = $("#mail").hidden = true;
-  $("#private").hidden = false;
+  $("#private").hidden = $("#upgrade").hidden = false;
   const installed = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
   const apple = /iPhone|iPad/.test(navigator.userAgent);
-  if (!installed && (apple || /Android/.test(navigator.userAgent))) {
+  if (!installed && (apple || android)) {
     $("#install").textContent = apple
       ? "Læg appen på hjemmeskærmen: Tryk på Del-knappen i Safari, og vælg Føj til hjemmeskærm. Gør det, før du tilføjer medicin, da listen ikke følger med."
       : "Læg appen på hjemmeskærmen: Tryk på menuen i Chrome, og vælg Føj til startskærm eller Installer app.";

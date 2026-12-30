@@ -14,7 +14,8 @@ def day(iso):
 
 
 def describe(pack):
-    return f"{pack['name']} {pack['strength']}, {pack['pack']} (varenr. {pack['vnr']})"
+    return (f"{pack['name']} {pack['strength']}, {pack['pack']} {pack['form']} "
+            f"(varenr. {pack['vnr']})")
 
 
 def write(advice):
