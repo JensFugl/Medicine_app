@@ -95,6 +95,18 @@ class Decisions(unittest.TestCase):
         db.execute("UPDATE substitutes SET period = '2020-01-06'")      # an old list is not used
         self.assertEqual(ask(db, 10).pack["vnr"], "000002")
 
+    def test_packs_with_and_without_inhaler_are_not_mixed(self):
+        db = make_db({"000001": (30, {NOW: 300}), "000002": (30, {NOW: 200}),
+                      "000003": (30, {NOW: 50}), "000004": (90, {NOW: 550}),
+                      "000005": (90, {NOW: 90})})
+        db.execute("UPDATE packs SET name = 'Own' WHERE vnr IN ('000001', '000002', '000004')")
+        db.execute("UPDATE packs SET pack = '30 stk. + inhalator' WHERE vnr = '000001'")
+        for vnr, grp in (("000001", "kit"), ("000002", "loose"), ("000003", "loose"),
+                         ("000004", "big"), ("000005", "big")):
+            db.execute("UPDATE substitutes SET grp = ? WHERE vnr = ?", (grp, vnr))
+        self.assertEqual({p["name"] for p, _ in ask(db, 10).options}, {"Own"})
+        self.assertEqual(ask(db, 10, "000002").pack["vnr"], "000005")
+
     def test_high_price_is_flagged(self):
         old = {NOW - timedelta(days=14 * i): 100 for i in range(1, 11)}
         a = ask(make_db({"000001": (100, {**old, NOW: 200})}), 10)
@@ -305,6 +317,8 @@ class HomeScreenApp(unittest.TestCase):
             db.execute("UPDATE packs SET strength = ?, form = ? WHERE vnr = ?",
                        (f"{n % 9} mg", "inhalator" if n % 9 == 0 else "tabletter", f"{n:06}"))
             db.execute("UPDATE packs SET name = ? WHERE vnr = ?", (f"Med{n % 5}", f"{n:06}"))
+            if n % 7 == 0:
+                db.execute("UPDATE packs SET pack = pack || ' + inhalator' WHERE vnr = ?", (f"{n:06}",))
             db.execute("UPDATE substitutes SET grp = ? WHERE vnr = ?", (n % 14, f"{n:06}"))
         db.execute("DELETE FROM substitutes WHERE grp = '3'")
         known = [p[0] for p in site.price_data(db, NOW)["packs"]]

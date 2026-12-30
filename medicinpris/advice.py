@@ -40,17 +40,29 @@ class Advice:
 def alternatives(db, own, period):
     """Packs that may be suggested: {varenummer: pack}.
 
-    These are all sizes of the person's own product, and whatever the Medicines
-    Agency lists as a substitute for one of those sizes in this price period.
+    These are all packs of the person's own product, and what the Medicines Agency
+    lists in this price period as substitutes for their pack or another size of it.
     """
-    product = (own["name"], own["strength"], own["form"])
-    return {r["vnr"]: dict(r) for r in db.execute(
-        """SELECT * FROM packs WHERE units IS NOT NULL AND (
-               (name = ?1 AND strength = ?2 AND form = ?3)
-               OR vnr IN (SELECT vnr FROM substitutes WHERE period = ?4 AND grp IN (
-                   SELECT grp FROM substitutes JOIN packs USING (vnr)
-                   WHERE period = ?4 AND name = ?1 AND strength = ?2 AND form = ?3
-                     AND units IS NOT NULL)))""", (*product, period))}
+    group = {r["vnr"]: dict(r) for r in db.execute(
+        """SELECT * FROM packs WHERE name = ? AND strength = ? AND form = ?
+           AND units IS NOT NULL""", (own["name"], own["strength"], own["form"]))}
+    official = dict(db.execute(
+        f"""SELECT vnr, grp FROM substitutes WHERE period = ?
+            AND vnr IN ({",".join("?" * len(group))})""", (period, *group)).fetchall())
+
+    def same_kind(pack):
+        # Packs with and without e.g. an inhaler ("30 stk. + inhalator") are not mixed. A pack
+        # of the same size in another official group is not a substitute either.
+        return ("+" in pack["pack"]) == ("+" in own["pack"]) and (
+            pack["units"] != own["units"] or own["vnr"] not in official)
+
+    groups = {grp for vnr, grp in official.items()
+              if vnr == own["vnr"] or same_kind(group[vnr])}
+    for r in db.execute(
+            f"""SELECT * FROM packs WHERE units IS NOT NULL AND vnr IN (SELECT vnr FROM substitutes
+                WHERE period = ? AND grp IN ({",".join("?" * len(groups))}))""", (period, *groups)):
+        group[r["vnr"]] = dict(r)
+    return group
 
 
 def remaining(units_left, as_of, units_per_day, today):

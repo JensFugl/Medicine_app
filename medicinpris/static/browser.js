@@ -22,11 +22,14 @@ function readData(raw) {
   return { rules: raw.rules, starts: raw.starts, packs,
     products: index(packs, product), groups: index(packs, (p) => p.group) };
 }
-// Every size of the person's own product, and the official substitutes for those sizes.
+// All packs of the person's own product, and the official substitutes for their pack
+// or another size of it. The reasons for sameKind are in advice.py.
 function alternatives(data, own) {
-  const known = data.packs.find((p) => p.vnr === own.vnr) || own;
+  const known = data.packs.find((p) => p.vnr === own.vnr) || { ...own, group: -1 };
   const sizes = data.products.get(product(known)) || [];
-  const official = new Set(sizes.map((p) => p.group).filter((g) => g >= 0));
+  const sameKind = (p) => p.pack.includes("+") === known.pack.includes("+")
+    && (p.units !== known.units || known.group < 0);
+  const official = new Set(sizes.filter((p) => p.group >= 0 && (p === known || sameKind(p))).map((p) => p.group));
   return [...new Set([...sizes, ...[...official].flatMap((g) => data.groups.get(g))])];
 }
 
