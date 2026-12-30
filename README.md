@@ -10,3 +10,41 @@ While medicine prices are publicly available and are updated every 14 days as th
 The idea with this project is to create an automated system that will notify a patient when it would be a good idea to buy medicine and also if they should buy
 a large or small quantity on that particular day.
 
+
+
+## Using it
+
+Needs Python 3.11 or newer.
+
+    pip install -r requirements.txt
+    python -m medicinpris import lmpriser_eSundhed_220110.xlsx
+    python -m medicinpris search gabapentin 800
+
+Copy `watchlist.example.toml` to `watchlist.toml` and fill in the medicines. Then:
+
+    python -m medicinpris check                      # show the messages
+    python -m medicinpris check --date 2022-01-07    # try it on the old prices
+    python -m medicinpris check --send               # mail them
+
+Mail is sent through Gmail unless `SMTP_HOST` is set. Set `SMTP_USER` and `SMTP_PASSWORD`
+(for Gmail, an app password) as environment variables, never in a file in this repository.
+
+### When a message is sent
+- **Buy now:** three weeks or less left.
+- **Buy early:** the next price period is at least 50 kr. dearer for the pack.
+- **Wait:** the next period is at least 50 kr. cheaper, and there is enough left to wait.
+
+The last two need prices for a period that has not started. The free spreadsheet does not have
+them; the Medicines Agency's paid price files do, but there is no importer for those yet.
+Run `check` on the Monday a period starts, and on the Friday before once you have advance prices.
+It stops with an error when the imported prices have expired.
+
+### Limits
+- Prices are before reimbursement (tilskud).
+- Packs count as equivalent when ATC code, strength and form match. This is close to, but not the
+  same as, the official substitution groups, so the pharmacy must confirm.
+- Only packs counted in pieces or doses are supported, not ml or g.
+- `watchlist.toml` and the database hold health data and stay out of git. This repository is
+  public, so do not run it in GitHub Actions either: the logs would be public too.
+
+Tests: `python -m unittest discover -s tests`
