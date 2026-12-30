@@ -63,8 +63,8 @@ not out yet, `check` stops with an error saying the prices have expired; try aga
   forms, such as injections and inhalers, and a few drug groups listed in `advice.py`, are only
   compared within the same brand.
 - Only packs counted in pieces or doses are supported, not ml or g.
-- The page has no login and only answers on the computer it runs on. Putting it online needs user
-  accounts first.
+- The page from `serve` has no login and only answers on its own computer. Do not put that version
+  online; publish the home screen app instead.
 - The database holds health data and stays out of git. This repository is public, so do not run `check` in GitHub Actions either: the logs would be public too.
 
 Tests: `pip install httpx`, then `python -m unittest discover -s tests`
