@@ -2,30 +2,12 @@ import argparse
 import os
 import smtplib
 import sys
-import tomllib
 from datetime import date
 from email.message import EmailMessage
 
 from . import download, store
 from .advice import StaleData, advise
 from .message import kr, write
-
-
-def load_watchlist(path):
-    with open(path, "rb") as f:
-        entries = tomllib.load(f).get("medicine", [])
-    if not entries:
-        raise ValueError(f"No [[medicine]] entries in {path}")
-    for n, e in enumerate(entries, 1):
-        missing = {"email", "varenummer", "per_day", "left", "counted_on"} - e.keys()
-        if missing:
-            raise ValueError(f"Entry {n} in {path} lacks {', '.join(sorted(missing))}")
-        if type(e["counted_on"]) is not date:
-            raise ValueError(f"Entry {n}: write counted_on without quotes, as 2026-12-30")
-        if e["per_day"] <= 0 or e["left"] < 0:
-            raise ValueError(f"Entry {n}: per_day must be above 0 and left at least 0")
-        e["varenummer"] = store.normalise_vnr(e["varenummer"])
-    return entries
 
 
 def send_mail(to, subject, body):
@@ -42,10 +24,14 @@ def check(db, args):
     if args.send and not {"SMTP_USER", "SMTP_PASSWORD"} <= os.environ.keys():
         raise ValueError("Set SMTP_USER and SMTP_PASSWORD to send mail")
     failed = False
-    for n, e in enumerate(load_watchlist(args.watchlist), 1):
+    medicines = db.execute("SELECT * FROM medicines ORDER BY id").fetchall()
+    if not medicines:
+        print("No medicines yet. Add them on the page: python -m medicinpris serve")
+    for m in medicines:
+        n = m["id"]
         try:
-            a = advise(db, e["varenummer"], e["per_day"], e["left"], e["counted_on"],
-                       args.date, use_next=not args.no_next)
+            a = advise(db, m["vnr"], m["per_day"], m["units_left"],
+                       date.fromisoformat(m["counted_on"]), args.date, use_next=not args.no_next)
             if a.action == "nothing":
                 print(f"[{n}] nothing to do, {a.days_left} days left")
                 continue
@@ -53,11 +39,14 @@ def check(db, args):
             if not args.send:
                 print(f"[{n}] PREVIEW\n{subject}\n\n{body}\n{'-' * 60}")
                 continue
-            key = f"{e['email']}|{e['varenummer']}|{a.period}|{a.action}"
+            if not m["email"]:
+                print(f"[{n}] no email address")
+                continue
+            key = f"{m['email']}|{m['vnr']}|{a.period}|{a.action}"
             if db.execute("SELECT 1 FROM sent WHERE key = ?", (key,)).fetchone():
                 print(f"[{n}] already sent for this price period")
                 continue
-            send_mail(e["email"], subject, body)
+            send_mail(m["email"], subject, body)
             with db:
                 db.execute("INSERT INTO sent VALUES (?)", (key,))
             print(f"[{n}] sent")
@@ -78,11 +67,16 @@ def main(argv=None):
     c = sub.add_parser("search", help="find a varenummer, e.g. search gabapentin 800")
     c.add_argument("text", nargs="+")
     c = sub.add_parser("check", help="show the messages, or mail them with --send")
-    c.add_argument("--watchlist", default="watchlist.toml")
     c.add_argument("--date", type=date.fromisoformat, default=date.today())
     c.add_argument("--no-next", action="store_true", help="ignore prices that have not started")
     c.add_argument("--send", action="store_true")
+    c = sub.add_parser("serve", help="open the page in your browser")
+    c.add_argument("--port", type=int, default=8000)
+    c.add_argument("--no-browser", action="store_true")
     args = p.parse_args(argv)
+    if args.command == "serve":
+        from .web import serve
+        return serve(args.db, args.port, not args.no_browser)
     db = store.connect(args.db)
     try:
         if args.command in ("import", "update"):

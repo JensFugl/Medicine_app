@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Medicinpris</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <h1>Medicinpris</h1>
+  <p id="status"></p>
+  <button id="update" class="quiet">Hent nye priser</button>
+</header>
+<main>
+  <p id="notice" role="status" hidden></p>
+  <section id="list" aria-label="Min medicin"></section>
+  <button id="add" class="primary">Tilføj medicin</button>
+</main>
+<footer>Priserne er før tilskud. Spørg altid apoteket, om en pakning kan erstatte din sædvanlige
+medicin. Spring aldrig medicin over, og ændr aldrig dosis, på grund af prisen.</footer>
+
+<dialog id="edit" aria-labelledby="edit-title">
+  <form>
+    <h2 id="edit-title"></h2>
+    <div id="find">
+      <label for="q">Navn og eventuelt styrke</label>
+      <input id="q" type="search" autocomplete="off" placeholder="fx quetiapin 300">
+      <ul id="results"></ul>
+    </div>
+    <div id="details">
+      <p id="chosen"></p>
+      <label for="use">Forbrug</label>
+      <div class="row">
+        <input id="use" inputmode="decimal" autocomplete="off">
+        <select id="per" aria-label="Pr. dag eller uge">
+          <option value="1">om dagen</option><option value="7">om ugen</option>
+        </select>
+      </div>
+      <label for="left">Hvor mange har du tilbage i dag?</label>
+      <input id="left" inputmode="decimal" autocomplete="off">
+      <label for="email">Mail til påmindelser (valgfri)</label>
+      <input id="email" type="email" autocomplete="email">
+    </div>
+    <p class="error" role="alert"></p>
+    <div class="actions">
+      <button type="button" id="remove" class="danger">Fjern</button>
+      <button type="button" class="quiet close">Annuller</button>
+      <button class="primary" id="save">Gem</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="buy" aria-labelledby="buy-title">
+  <form>
+    <h2 id="buy-title">Hvad har du købt?</h2>
+    <label for="bought">Pakning</label>
+    <select id="bought"></select>
+    <label for="packs">Antal pakninger</label>
+    <input id="packs" type="number" min="1" max="20" value="1">
+    <p class="error" role="alert"></p>
+    <div class="actions">
+      <button type="button" class="quiet close">Annuller</button>
+      <button class="primary">Læg til min beholdning</button>
+    </div>
+  </form>
+</dialog>
+<script src="/static/app.js"></script>
+</body>
+</html>

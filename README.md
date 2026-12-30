@@ -17,16 +17,20 @@ a large or small quantity on that particular day.
 Needs Python 3.11 or newer.
 
     pip install -r requirements.txt
-    python -m medicinpris update                     # download the newest prices
-    python -m medicinpris search gabapentin 800
+    python -m medicinpris serve
 
-Copy `watchlist.example.toml` to `watchlist.toml` and fill in the medicines. Then:
+The page opens in your browser. Press "Hent nye priser" to download the prices, then add your
+medicines. Everything is stored in `medicinpris.db` on your own computer.
 
-    python -m medicinpris check                      # show the messages
-    python -m medicinpris check --send               # mail them
+### Reminders by mail
 
-Mail is sent through Gmail unless `SMTP_HOST` is set. Set `SMTP_USER` and `SMTP_PASSWORD`
-(for Gmail, an app password) as environment variables, never in a file in this repository.
+    python -m medicinpris update          # download the newest prices
+    python -m medicinpris check           # show the messages
+    python -m medicinpris check --send    # mail them
+
+Mail goes to the address saved with each medicine. It is sent through Gmail unless `SMTP_HOST` is
+set. Set `SMTP_USER` and `SMTP_PASSWORD` (for Gmail, an app password) as environment variables,
+never in a file in this repository.
 
 ### When a message is sent
 - **Buy now:** three weeks or less left.
@@ -46,7 +50,8 @@ not out yet, `check` stops with an error saying the prices have expired; try aga
   forms, such as injections and inhalers, and a few drug groups listed in `advice.py`, are only
   compared within the same brand.
 - Only packs counted in pieces or doses are supported, not ml or g.
-- `watchlist.toml` and the database hold health data and stay out of git. This repository is
-  public, so do not run it in GitHub Actions either: the logs would be public too.
+- The page has no login and only answers on the computer it runs on. Putting it online needs user
+  accounts first.
+- The database holds health data and stays out of git. This repository is public, so do not run it in GitHub Actions either: the logs would be public too.
 
-Tests: `python -m unittest discover -s tests`
+Tests: `pip install httpx`, then `python -m unittest discover -s tests`

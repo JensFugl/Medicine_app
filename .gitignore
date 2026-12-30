@@ -132,5 +132,4 @@ dmypy.json
 .pyre/
 
 # Medicinpris: personal health data and local database
-watchlist.toml
 *.db

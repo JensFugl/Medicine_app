@@ -1,9 +1,0 @@
-# Copy to watchlist.toml, which git ignores. It holds health data: never commit it.
-# One [[medicine]] block per medicine and person.
-
-[[medicine]]
-email = "someone@example.com"
-varenummer = "000000"      # six digits on the pack, or use: python -m medicinpris search
-per_day = 3                # tablets, doses or pens used per day (a pen every 4 weeks: 0.0357)
-left = 60                  # how many were left ...
-counted_on = 2026-12-30    # ... on this date. Update both after each purchase.

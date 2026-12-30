@@ -35,7 +35,8 @@ class Advice:
     usual_price: float | None = None
     own: dict | None = None     # the pack the person normally buys
     own_price: float | None = None
-    notes: list = field(default_factory=list)
+    options: list = field(default_factory=list)   # (pack, price) now, cheapest per unit first
+    history: list = field(default_factory=list)   # (start, price) of a pack's worth, past year
 
     @property
     def high(self):
@@ -54,9 +55,13 @@ def interchangeable(own, other):
     return other_brands_ok or own["name"] == other["name"]
 
 
+def remaining(units_left, as_of, units_per_day, today):
+    return max(0, units_left - max(0, (today - as_of).days) * units_per_day)
+
+
 def days_left(units_left, as_of, units_per_day, today):
-    used = max(0, (today - as_of).days) * units_per_day
-    return int(max(0, units_left - used) / units_per_day)
+    # The small addition keeps rounding errors in e.g. 1/7 a day from losing a day.
+    return int(remaining(units_left, as_of, units_per_day, today) / units_per_day + 1e-6)
 
 
 def current_period(db, today):
@@ -107,7 +112,7 @@ def advise(db, vnr, units_per_day, units_left, as_of, today, use_next=True):
     if best is None:
         # Only worth a message when the person is about to need it.
         action = "buy" if left <= RUNNING_LOW_DAYS else "nothing"
-        return Advice(action, left, now, own=dict(own), notes=["no_price"])
+        return Advice(action, left, now, own=dict(own))
     unit_price, best_vnr = best
     pack = group[best_vnr]
     advice = Advice("nothing", left, now, pack=pack, price=by_period[now][best_vnr],
@@ -115,6 +120,10 @@ def advise(db, vnr, units_per_day, units_left, as_of, today, use_next=True):
     past = [c[0] for s in by_period if s < now and (c := cheapest(s))]
     if len(past) >= 6:
         advice.usual_price = median(past) * pack["units"]
+    advice.options = sorted(((group[v], price) for v, price in by_period[now].items()),
+                            key=lambda o: o[1] / o[0]["units"])
+    advice.history = [(s, c[0] * pack["units"]) for s in sorted(by_period)
+                      if s <= now and (c := cheapest(s))]
 
     upcoming = cheapest(following) if use_next else None
     if upcoming:

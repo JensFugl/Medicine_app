@@ -17,6 +17,9 @@ CREATE TABLE IF NOT EXISTS prices (
     vnr TEXT, start TEXT, price REAL, PRIMARY KEY (vnr, start)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS periods (start TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS imported (url TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS medicines (
+    id INTEGER PRIMARY KEY, vnr TEXT NOT NULL, per_day REAL NOT NULL,
+    units_left REAL NOT NULL, counted_on TEXT NOT NULL, email TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS sent (key TEXT PRIMARY KEY);
 """
 
@@ -27,7 +30,7 @@ _UNITS = re.compile(
 
 
 def connect(path):
-    db = sqlite3.connect(path)
+    db = sqlite3.connect(path, timeout=30)
     db.row_factory = sqlite3.Row
     db.executescript(SCHEMA)
     return db
@@ -100,11 +103,12 @@ def import_excel(db, path):
 
 
 def search(db, text):
-    """Packs whose name contains every word of `text` in name, strength or pack."""
+    """Countable packs matching every word of `text`, those on sale now first."""
     words = text.split()
     where = " AND ".join("(name || ' ' || strength || ' ' || pack) LIKE ?" for _ in words)
     return db.execute(
         f"""SELECT packs.*, (SELECT price FROM prices WHERE vnr = packs.vnr
-                             ORDER BY start DESC LIMIT 1) AS price
-            FROM packs WHERE {where or '1'} ORDER BY name, strength, units LIMIT 60""",
+                 AND start = (SELECT MAX(start) FROM periods)) AS price
+            FROM packs WHERE units IS NOT NULL AND {where or '1'}
+            ORDER BY price IS NULL, name, strength, units LIMIT 60""",
         [f"%{w}%" for w in words]).fetchall()

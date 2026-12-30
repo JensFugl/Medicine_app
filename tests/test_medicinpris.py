@@ -7,11 +7,13 @@ from datetime import date, timedelta
 from unittest import mock
 
 import openpyxl
+from fastapi.testclient import TestClient
 
 from medicinpris import __main__ as cli
 from medicinpris import download, store
 from medicinpris.advice import StaleData, advise
 from medicinpris.message import write
+from medicinpris.web import create_app
 
 NOW = date(2026, 1, 5)
 TODAY = date(2026, 1, 16)            # the Friday before the next period
@@ -143,16 +145,16 @@ class Files(unittest.TestCase):
 
     def run_check(self, *extra):
         with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(out):
-            code = cli.main(["--db", os.path.join(self.dir, "t.db"), "check", "--watchlist",
-                             os.path.join(self.dir, "w.toml"), "--date", TODAY.isoformat(), *extra])
+            code = cli.main(["--db", self.db, "check", "--date", TODAY.isoformat(), *extra])
         return code, out.getvalue()
 
     def test_sends_once_and_survives_a_bad_entry(self):
-        make_db({"000001": (100, {NOW: 100})}, os.path.join(self.dir, "t.db")).close()
-        with open(os.path.join(self.dir, "w.toml"), "w") as f:
-            for vnr in ("999999", "000001"):
-                f.write(f'[[medicine]]\nemail="a@example.com"\nvarenummer="{vnr}"\n'
-                        f'per_day=1\nleft=10\ncounted_on={TODAY}\n')
+        self.db = os.path.join(self.dir, "t.db")
+        db = make_db({"000001": (100, {NOW: 100})}, self.db)
+        for vnr, email in (("999999", "a@example.com"), ("000001", "a@example.com"), ("000001", "")):
+            db.execute("INSERT INTO medicines (vnr, per_day, units_left, counted_on, email) "
+                       "VALUES (?, 1, 10, ?, ?)", (vnr, TODAY.isoformat(), email))
+        db.commit()
         env = {"SMTP_USER": "u", "SMTP_PASSWORD": "p"}
         with mock.patch.object(cli, "send_mail") as send, mock.patch.dict(os.environ, env):
             self.assertIn("PREVIEW", self.run_check()[1])
@@ -160,8 +162,59 @@ class Files(unittest.TestCase):
             code, out = self.run_check("--send")
             self.assertEqual(code, 1)
             self.assertIn("Unknown varenummer 999999", out)
+            self.assertIn("no email address", out)
             self.assertIn("already sent", self.run_check("--send")[1])
             send.assert_called_once()
+
+
+class Page(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = os.path.join(tmp.name, "t.db")
+        self.today = TODAY
+        make_db({"000001": (100, {NOW: 100}), "000002": (50, {NOW: 40})}, self.path)
+        self.web = TestClient(create_app(self.path, lambda: self.today), base_url="http://localhost")
+
+    def add(self, **kw):
+        return self.web.post("/api/medicines", json={"vnr": "000001", "per_day": 1, "left": 10} | kw)
+
+    def only(self):
+        [m] = self.web.get("/api/medicines").json()
+        return m
+
+    def test_add_buy_change_remove(self):
+        self.assertEqual(self.add().status_code, 201)
+        m = self.only()
+        self.assertEqual((m["advice"]["action"], m["advice"]["best"]["vnr"]), ("buy", "000002"))
+        self.today += timedelta(days=2)
+        url = f"/api/medicines/{m['id']}"
+        self.assertEqual(self.web.post(url + "/bought", json={"vnr": "000002", "packs": 2}).status_code, 204)
+        self.assertEqual((self.only()["left"], self.only()["advice"]["action"]), (108, "nothing"))
+        self.web.put(url, json={"per_day": 2, "left": 60, "email": "a@example.com"})
+        self.assertEqual((self.only()["days_left"], self.only()["email"]), (30, "a@example.com"))
+        self.web.delete(url)
+        self.assertEqual(self.web.get("/api/medicines").json(), [])
+        self.assertEqual(self.web.delete(url).status_code, 404)
+
+    def test_weekly_dose_keeps_whole_days(self):
+        self.add(per_day=1 / 7, left=4)
+        self.assertEqual(self.only()["days_left"], 28)
+        self.today += timedelta(days=7)
+        self.assertEqual(self.only()["days_left"], 21)
+
+    def test_expired_prices_still_show_stock(self):
+        self.add(left=60)
+        self.today = NOW + timedelta(days=20)
+        self.assertFalse(self.web.get("/api/status").json()["valid"])
+        self.assertIsNone(self.only()["advice"])
+        self.assertEqual(self.only()["days_left"], 51)
+
+    def test_rejects_bad_input_and_other_sites(self):
+        for bad in ({"per_day": 0}, {"left": -1}, {"email": "x"}, {"vnr": "999999"}):
+            self.assertIn(self.add(**bad).status_code, (400, 422), bad)
+        self.assertEqual(self.web.post("/api/update", headers={"Origin": "https://evil.example"}).status_code, 403)
+        self.assertEqual(self.web.get("/api/medicines", headers={"Host": "evil.example"}).status_code, 400)
 
 
 if __name__ == "__main__":
